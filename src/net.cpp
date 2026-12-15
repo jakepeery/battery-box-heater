@@ -1,0 +1,417 @@
+#include "net.h"
+
+#include <ESPmDNS.h>
+#include <Preferences.h>
+#include <WiFi.h>
+#include <esp_task_wdt.h>
+
+#include "wall_clock.h"
+#include "lock.h"
+#include "outputs.h"
+
+namespace net {
+
+namespace {
+
+constexpr char DEFAULT_AP_NAME[] = "battery_heater";
+constexpr uint32_t APPLY_DELAY_MS = 2000;
+constexpr uint32_t REBOOT_MAGIC = 0x57494649;
+constexpr uint8_t MAX_FOUND = 20;
+constexpr uint32_t SCAN_LIMIT_MS = 20000;
+
+struct Saved {
+  char apName[33] = "";
+  char apPassword[64] = "";
+  char name[33] = "";
+  char password[64] = "";
+  bool apOnly = false;
+};
+
+// Survives a software restart, but not a power loss.
+RTC_NOINIT_ATTR uint32_t rebootMark;
+
+SemaphoreHandle_t mutex;
+struct Guard {
+  Guard() { xSemaphoreTake(mutex, portMAX_DELAY); }
+  ~Guard() { xSemaphoreGive(mutex); }
+};
+
+// Guarded by the mutex.
+Saved saved;
+Info current;
+bool changed = false;
+uint32_t changedAt = 0;
+bool scanWanted = false;
+bool scanning = false;
+Found found[MAX_FOUND];
+uint8_t foundCount = 0;
+
+volatile bool rebootHeld = false;
+bool wifiReboot = false;
+// Only the WiFi task uses these.
+WifiPolicy policy;
+RoamPolicy roam;
+uint32_t scanStartedAt = 0;
+bool roamLook = false;  // this scan is for a stronger access point
+
+void save(const char* key, const char* value) {
+  Preferences prefs;
+  if (!prefs.begin("net", false)) return;
+  prefs.putString(key, value);
+  prefs.end();
+}
+
+void markChanged() {
+  changed = true;
+  changedAt = millis();
+}
+
+const char* stateName(WifiState s) {
+  switch (s) {
+    case WifiState::Connected: return "connected";
+    case WifiState::Connecting: return "connecting";
+    case WifiState::ApSetup: return "own network";
+    case WifiState::ApOnly: return "own network only";
+  }
+  return "?";
+}
+
+// Runs in the WiFi library's own task. Says which access point refused or dropped us, and why.
+void logLink(WiFiEvent_t event, WiFiEventInfo_t info) {
+  const bool joined = event == ARDUINO_EVENT_WIFI_STA_CONNECTED;
+  const uint8_t* a = joined ? info.wifi_sta_connected.bssid : info.wifi_sta_disconnected.bssid;
+  char address[18];
+  snprintf(address, sizeof address, "%02X:%02X:%02X:%02X:%02X:%02X", a[0], a[1], a[2], a[3], a[4], a[5]);
+  if (joined) {
+    Serial.printf("[WiFi] joined access point %s, channel %u\n", address, info.wifi_sta_connected.channel);
+    return;
+  }
+  const uint8_t reason = info.wifi_sta_disconnected.reason;
+  Serial.printf("[WiFi] not joined to %s: %s (%u)\n", address,
+                WiFi.disconnectReasonName(static_cast<wifi_err_reason_t>(reason)), reason);
+}
+
+void startStation(const Saved& s) {
+  WiFi.softAPdisconnect(true);
+  WiFi.setHostname(HOSTNAME);
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);  // power saving causes drops on many routers
+  WiFi.setAutoReconnect(true);
+  // Join the strongest access point, not the first one heard.
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
+  WiFi.disconnect();
+  WiFi.begin(s.name, s.password);
+}
+
+// Takes about 2 s. Falls back to channel 1 if looking around fails.
+uint8_t pickChannel() {
+  SeenNetwork seen[40];
+  uint8_t count = 0;
+  WiFi.mode(WIFI_STA);
+  const int16_t n = WiFi.scanNetworks();
+  for (int16_t i = 0; i < n && count < 40; i++) {
+    seen[count].channel = WiFi.channel(i);
+    seen[count].signal = WiFi.RSSI(i);
+    count++;
+  }
+  WiFi.scanDelete();
+  return quietestChannel(seen, count);
+}
+
+void startAp(const Saved& s) {
+  WiFi.setAutoReconnect(false);
+  WiFi.softAPdisconnect();
+  WiFi.disconnect();
+  const uint8_t channel = pickChannel();
+  WiFi.mode(WIFI_AP);
+  WiFi.setSleep(false);
+  const bool ok = WiFi.softAP(s.apName, s.apPassword[0] ? s.apPassword : nullptr, channel);
+  Serial.printf("[WiFi] own network \"%s\" %s, channel %u, %s, at %s\n", s.apName, ok ? "is on" : "FAILED TO START",
+                channel,
+                s.apPassword[0] ? "password protected" : "open until a password is set",
+                WiFi.softAPIP().toString().c_str());
+}
+
+void startNameService() {
+  static bool started = false;
+  if (started) return;
+  if (MDNS.begin(HOSTNAME)) {
+    MDNS.addService("http", "tcp", 80);
+    started = true;
+  }
+}
+
+void act(WifiAction a, const Saved& s) {
+  switch (a) {
+    case WifiAction::None: return;
+    case WifiAction::StartStation:
+      Serial.println("[WiFi] joining the saved network");
+      startStation(s);
+      break;
+    case WifiAction::RetryJoin:
+      WiFi.disconnect();
+      WiFi.begin(s.name, s.password);
+      break;
+    case WifiAction::StartAp: startAp(s); break;
+    case WifiAction::Reboot: {
+      StateLock lock;
+      if (outputs::anyOn()) return;
+      Serial.println("[WiFi] offline for 30 minutes, restarting");
+      rebootMark = REBOOT_MAGIC;
+      delay(200);
+      ESP.restart();
+    }
+  }
+  startNameService();
+}
+
+// Uses the finished scan. The caller holds the mutex. Moves if another access point of the same network is much stronger.
+void moveIfBetter(const Saved& s, int16_t n) {
+  if (policy.state() != WifiState::Connected || WiFi.status() != WL_CONNECTED || rebootHeld) return;
+  int16_t best = -1;
+  for (int16_t i = 0; i < n; i++) {
+    if (WiFi.SSID(i) == s.name && (best < 0 || WiFi.RSSI(i) > WiFi.RSSI(best))) best = i;
+  }
+  if (best < 0 || !memcmp(WiFi.BSSID(best), WiFi.BSSID(), 6)) return;
+  // Compare readings from the same scan, because the signal moves around from second to second.
+  int signal = WiFi.RSSI();
+  for (int16_t i = 0; i < n; i++) {
+    if (!memcmp(WiFi.BSSID(i), WiFi.BSSID(), 6)) signal = WiFi.RSSI(i);
+  }
+  Serial.printf("[WiFi] looked for a stronger access point: this one %d dBm, best %d dBm\n", signal,
+                static_cast<int>(WiFi.RSSI(best)));
+  if (!roam.shouldMove(signal, WiFi.RSSI(best), millis())) return;
+  Serial.printf("[WiFi] moving to a stronger access point, %d to %d dBm\n", signal, static_cast<int>(WiFi.RSSI(best)));
+  uint8_t address[6];
+  memcpy(address, WiFi.BSSID(best), sizeof address);
+  current.moves++;
+  // If this one doesn't answer, RetryJoin goes back to any access point.
+  WiFi.begin(s.name, s.password, WiFi.channel(best), address);
+}
+
+void pollScan(const Saved& s) {
+  bool start = false;
+  {
+    Guard g;
+    if (scanWanted && !scanning) {
+      scanWanted = false;
+      // Looking for networks while joining one would break the join.
+      if (policy.state() != WifiState::Connecting) start = scanning = true;
+    } else if (!scanning && policy.state() == WifiState::Connected && !rebootHeld && WiFi.status() == WL_CONNECTED &&
+               roam.timeToLook(WiFi.RSSI(), millis())) {
+      start = scanning = roamLook = true;
+    }
+    if (!scanning) return;
+  }
+  if (start) {
+    WiFi.scanDelete();
+    scanStartedAt = millis();
+    if (WiFi.scanNetworks(true) == WIFI_SCAN_FAILED) {
+      Guard g;
+      scanning = roamLook = false;
+    }
+    return;
+  }
+  const int16_t n = WiFi.scanComplete();
+  if (n == WIFI_SCAN_RUNNING) return;
+  // The library reports failure after 6 s, but a scan while connected takes 7 to 8 s and still finishes.
+  if (n < 0 && millis() - scanStartedAt < SCAN_LIMIT_MS) return;
+  if (n < 0) Serial.println("[WiFi] looking for networks failed");
+  Guard g;
+  scanning = false;
+  foundCount = 0;
+  for (int16_t i = 0; i < n && foundCount < MAX_FOUND; i++) {
+    const String name = WiFi.SSID(i);
+    bool skip = name.isEmpty() || name.length() > 32;
+    // Mesh networks show up once per access point. Results come strongest first.
+    for (uint8_t k = 0; k < foundCount && !skip; k++) skip = name == found[k].name;
+    if (skip) continue;
+    Found& f = found[foundCount++];
+    strlcpy(f.name, name.c_str(), sizeof f.name);
+    f.signal = WiFi.RSSI(i);
+    f.open = WiFi.encryptionType(i) == WIFI_AUTH_OPEN;
+  }
+  if (roamLook) moveIfBetter(s, n);
+  roamLook = false;
+  WiFi.scanDelete();
+}
+
+void task(void*) {
+  esp_task_wdt_add(nullptr);
+  bool first = true;
+  WifiState lastState = WifiState::ApSetup;
+  for (;;) {
+    esp_task_wdt_reset();
+    const uint32_t now = millis();
+    Saved s;
+    bool apply = false;
+    {
+      Guard g;
+      s = saved;
+      if (changed && now - changedAt >= APPLY_DELAY_MS) {
+        changed = false;
+        apply = true;
+      }
+    }
+    WifiInputs in;
+    in.linkUp = WiFi.status() == WL_CONNECTED;
+    in.haveNetwork = s.name[0] != '\0';
+    in.apOnly = s.apOnly;
+    in.phoneOnAp = (WiFi.getMode() & WIFI_AP) && WiFi.softAPgetStationNum() > 0;
+    in.busy = rebootHeld || outputs::anyOn();
+
+    if (first) Serial.printf("[WiFi] %s\n", in.haveNetwork ? "a network is saved" : "no network is saved");
+    act(first || apply ? policy.begin(in, now) : policy.tick(in, now), s);
+    first = false;
+
+    const WifiState state = policy.state();
+    if (state == WifiState::Connected && rebootMark) rebootMark = 0;
+    pollScan(s);
+    {
+      Guard g;
+      const bool own = state == WifiState::ApSetup || state == WifiState::ApOnly;
+      const IPAddress ip = own ? WiFi.softAPIP() : WiFi.localIP();
+      current.state = state;
+      snprintf(current.ip, sizeof current.ip, "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+      current.signal = state == WifiState::Connected ? WiFi.RSSI() : 0;
+      strlcpy(current.accessPoint, state == WifiState::Connected ? WiFi.BSSIDstr().c_str() : "",
+              sizeof current.accessPoint);
+    }
+    if (state != lastState) {
+      if (lastState == WifiState::Connected) {
+        Guard g;
+        if (!roam.moving(now)) current.drops++;
+      }
+      Serial.printf("[WiFi] %s\n", stateName(state));
+      if (state == WifiState::Connected) {
+        wallclock::startNtp();
+        roam.joined(now);
+      }
+      lastState = state;
+    }
+    delay(state == WifiState::Connecting ? 250 : 1000);
+  }
+}
+
+// The caller holds the mutex.
+void refreshInfo() {
+  strlcpy(current.apName, saved.apName, sizeof current.apName);
+  strlcpy(current.network, saved.name, sizeof current.network);
+  current.apOnly = saved.apOnly;
+  current.passwordSet = saved.apPassword[0] != '\0';
+}
+
+}  // namespace
+
+void begin() {
+  mutex = xSemaphoreCreateMutex();
+  wifiReboot = esp_reset_reason() == ESP_RST_SW && rebootMark == REBOOT_MAGIC;
+  if (!wifiReboot) rebootMark = 0;
+  policy.setRebootUsed(wifiReboot);
+
+  Preferences prefs;
+  if (prefs.begin("net", false)) {
+    if (prefs.isKey("apName")) prefs.getString("apName", saved.apName, sizeof saved.apName);
+    if (prefs.isKey("apPass")) prefs.getString("apPass", saved.apPassword, sizeof saved.apPassword);
+    if (prefs.isKey("name")) prefs.getString("name", saved.name, sizeof saved.name);
+    if (prefs.isKey("pass")) prefs.getString("pass", saved.password, sizeof saved.password);
+    saved.apOnly = prefs.getBool("apOnly", false);
+    prefs.end();
+  }
+  if (badNetworkName(saved.apName)) strlcpy(saved.apName, DEFAULT_AP_NAME, sizeof saved.apName);
+  if (badNetworkPassword(saved.apPassword)) saved.apPassword[0] = '\0';
+  refreshInfo();
+
+  WiFi.persistent(false);  // saved here instead, to spare the flash
+  WiFi.onEvent(logLink, ARDUINO_EVENT_WIFI_STA_CONNECTED);
+  WiFi.onEvent(logLink, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  WiFi.setHostname(HOSTNAME);  // must come before WiFi starts, or the router sees a default name
+  WiFi.mode(WIFI_STA);     // starts the network code before the web server needs it
+  xTaskCreatePinnedToCore(task, "wifi", 5120, nullptr, 1, nullptr, 0);
+}
+
+Info info() {
+  Guard g;
+  return current;
+}
+
+bool setupDone() {
+  Guard g;
+  return current.passwordSet;
+}
+
+const char* setOwnNetwork(const char* name, const char* password) {
+  if (const char* why = badNetworkName(name)) return why;
+  if (password) {
+    if (const char* why = badNetworkPassword(password)) return why;
+  } else if (!setupDone()) {
+    return "Choose a password";
+  }
+  Guard g;
+  strlcpy(saved.apName, name, sizeof saved.apName);
+  save("apName", name);
+  if (password) {
+    strlcpy(saved.apPassword, password, sizeof saved.apPassword);
+    save("apPass", password);
+  }
+  refreshInfo();
+  // Already on the trailer's WiFi: nothing to restart, it's used next time.
+  if (current.state != WifiState::Connected) markChanged();
+  return nullptr;
+}
+
+const char* setTrailerNetwork(const char* name, const char* password) {
+  if (const char* why = badNetworkName(name)) return why;
+  if (!password) password = "";
+  if (*password) {  // empty means an open network
+    if (const char* why = badNetworkPassword(password)) return why;
+  }
+  Guard g;
+  strlcpy(saved.name, name, sizeof saved.name);
+  strlcpy(saved.password, password, sizeof saved.password);
+  save("name", name);
+  save("pass", password);
+  refreshInfo();
+  markChanged();
+  return nullptr;
+}
+
+const char* setApOnly(bool apOnly) {
+  Guard g;
+  saved.apOnly = apOnly;
+  Preferences prefs;
+  if (!prefs.begin("net", false)) return "Could not save that";
+  prefs.putBool("apOnly", apOnly);
+  prefs.end();
+  refreshInfo();
+  markChanged();
+  return nullptr;
+}
+
+void forgetTrailerNetwork() {
+  Guard g;
+  saved.name[0] = saved.password[0] = '\0';
+  save("name", "");
+  save("pass", "");
+  refreshInfo();
+  markChanged();
+}
+
+void requestScan() {
+  Guard g;
+  if (!scanning) scanWanted = true;
+}
+
+int8_t scanResults(Found* out, uint8_t max) {
+  Guard g;
+  if (scanning || scanWanted) return -1;
+  const uint8_t n = foundCount < max ? foundCount : max;
+  memcpy(out, found, n * sizeof(Found));
+  return n;
+}
+
+void holdReboot(bool hold) { rebootHeld = hold; }
+bool wasWifiReboot() { return wifiReboot; }
+
+}  // namespace net

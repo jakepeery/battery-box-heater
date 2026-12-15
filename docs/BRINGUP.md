@@ -1,6 +1,6 @@
 # Bring-up guide
 
-How to check the wiring and record test data with the bring-up firmware. It reads the probes and the battery shunt, and switches outputs only when you type a command. It has no automatic heating, web page, or WiFi yet.
+How to check the wiring and record test data. Everything can be done from the web page or from the serial console. Leave the mode on **All off** until you've finished step 3: the controller then switches outputs only when you ask it to.
 
 Wiring is in [WIRING.md](WIRING.md). The design is in [DESIGN.md](DESIGN.md).
 
@@ -10,12 +10,34 @@ Run these from the PlatformIO terminal in VS Code. Close any other serial monito
 
 ```text
 pio run -e esp32 -t upload --upload-port COM4
+pio run -e esp32 -t uploadfs --upload-port COM4
 pio device monitor -p COM4
 ```
 
+The second line installs the web pages. Later updates can go through the web page's System page instead: `firmware.bin` and `littlefs.bin` from `.pio/build/esp32/`.
+
+**Updating over WiFi from PlatformIO.** Before the USB upload above, copy `include/secrets.example.h` to `include/secrets.h` and choose a password, so the firmware includes it. After that, with the computer on the same WiFi as the controller:
+
+```text
+pio run -e ota -t upload
+pio run -e ota -t uploadfs
+```
+
+- On the controller's own network, add `--upload-port 192.168.4.1`.
+- Every output turns off during an update, then the controller restarts.
+- The controller connects back to the computer, so Windows may ask to let Python through the firewall. Allow it on the network you're using.
+
 - Type `help` for the list of commands.
-- Every output is off at startup, and after any restart.
-- The **BOOT button turns everything off**.
+- A new controller starts in All off, and every test ends at a restart.
+- The **BOOT button stops every test** and silences active alerts. In Automatic, heating and fans carry on by themselves.
+
+## Set the WiFi password first
+
+Nothing turns on until this is done, including commands typed on the serial console.
+
+1. Join the open WiFi network `battery_heater`.
+2. Open `http://192.168.4.1` and choose a password.
+3. Join `battery_heater` again with that password, and open the same address.
 
 ## Before connecting the pads
 
@@ -25,6 +47,8 @@ pio device monitor -p COM4
 4. Don't power the ESP32 from USB and the 12 V converter together unless you've confirmed that your board allows it.
 
 ## Step 1: find and assign the probes
+
+On the web page, open **Probes**, hold one probe in your hand, and wait for it to be marked as the one warming fastest. Then choose where it belongs. From the serial console:
 
 1. Plug in one box's probes, then type `scan` and `temps`.
 2. Pinch a probe, or warm it in your hand, and type `temps` again to see which number rose.
@@ -56,7 +80,7 @@ pio device monitor -p COM4
 
 ## Step 2: check the outputs
 
-With the heater fuses still out:
+With the heater fuses still out, use the **Test** page or these commands:
 
 1. `on fan1 10`, then `on fan2 10`. Each fan runs for 10 seconds.
 2. `on buzzer 2`.
@@ -67,6 +91,8 @@ A zone refuses to turn on until its plate probe is assigned and working.
 ## Step 3: heat one zone
 
 Put in that box's heater fuse and stay with it.
+
+The temperatures are also logged once a minute and can be downloaded from the **Temps** page, once the controller knows the time. Opening the web page sets it.
 
 1. `csv 10` prints a line of data every 10 seconds.
 2. `on z1 600 90` heats zone 1 for up to 10 minutes, or until the plate reaches 90 °F.
@@ -79,6 +105,8 @@ A zone turns itself off when:
 - a battery on that plate reaches 113 °F;
 - its plate probe stops giving good readings for 15 seconds;
 - the plate hasn't warmed 3 °F in 15 minutes.
+
+When every zone warms the right plate, choose **Automatic** on the Home page. Stay nearby for its first full run.
 
 Only one zone can run at a time.
 
@@ -96,6 +124,22 @@ This can wait until everything else works.
 2. `shunt` shows the decoded values. Compare them with the Junctek's display.
 3. If there's no reply, check the unit's address on its display, then try `shunt addr 2` or whichever it is. Then try swapping A and B.
 4. Note which direction number shows while charging, and which while discharging.
+
+## Set up a board over USB
+
+For a new or replacement ESP32. It sets the controller's own WiFi password, joins your WiFi, and restores a settings backup, without a phone. Load the firmware and web pages first. All outputs must be off.
+
+```text
+& "$HOME/.platformio/penv/Scripts/python.exe" scripts/setup_board.py --port COM4 --backup backup/settings.json --network "MyWiFi"
+```
+
+- It asks for the passwords and doesn't show them as you type. Leave one blank to keep what the board has.
+- `--save <file>` downloads a backup from a running controller first, for example `--save backup/settings.json --from 192.168.1.50`. Backups don't contain passwords.
+- Leave out `--backup` or `--network` to skip that part.
+- Nothing is changed if the data arrives damaged or the backup can't be used.
+- The mode isn't in the backup, so a new board stays at All off until you choose Automatic.
+
+Anyone who can plug into the board's USB port can do this too, which is also how to recover from a forgotten password.
 
 ## Put the original firmware back
 

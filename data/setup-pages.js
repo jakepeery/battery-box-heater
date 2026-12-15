@@ -1,0 +1,369 @@
+// Pages for setting up and checking the hardware: Probes, Test, System.
+"use strict";
+
+// ---- Probes ----
+
+pages.probes = {
+  title: "Probes", icon: "probe", extra: true,
+  build(root) {
+    this.history = new Map();  // address to [time, temperature] readings, to show which one is being warmed
+    this.summary = h("section", { class: "card" });
+    this.cards = h("div", { class: "grid2" });
+    root.append(
+      h("div", { class: "row spread" }, h("h1", {}, "Probes"),
+        h("button", {
+          onclick: (e) => doing(e.currentTarget, async () => { await post("/api/sensors/scan"); await this.load(); }, "Finished looking for probes"),
+        }, "Look for probes")),
+      h("p", { class: "dim" }, "To find out which probe is which, hold one in your hand. The one that's warming fastest is marked. Then choose where it belongs."),
+      this.summary, this.cards);
+    this.load();
+  },
+  live() { this.load(); },
+
+  async load() {
+    if (this.loading) return;
+    this.loading = true;
+    try {
+      const { probes } = await get("/api/sensors");
+      this.draw(probes);
+    } catch (e) {
+      if (!e.offline) toast(e.message, true);
+    } finally {
+      this.loading = false;
+    }
+  },
+
+  // Change over the last 30 seconds.
+  change(p) {
+    if (p.rawF === null) return 0;
+    const now = Date.now();
+    const list = (this.history.get(p.rom) || []).filter(([t]) => now - t < 30000);
+    list.push([now, p.rawF]);
+    this.history.set(p.rom, list);
+    return p.rawF - list[0][1];
+  },
+
+  draw(probes) {
+    const used = new Map(probes.filter((p) => p.role).map((p) => [p.role, p]));
+    const empty = Object.keys(PLACES).filter((r) => !used.has(r));
+    show(this.summary, h("div", { class: "row spread" },
+      h("strong", {}, `${probes.filter((p) => p.usedF !== null).length} probes answering`),
+      h("span", { class: "dim" }, `${used.size} of ${Object.keys(PLACES).length} places assigned`)),
+    empty.length && used.size ? h("p", { class: "dim small" }, `Still empty: ${empty.map((r) => PLACES[r]).join(", ")}`) : null,
+    probes.length ? null : h("p", {}, "No probes found. Check the wiring, then press \"Look for probes\"."));
+
+    const changes = probes.map((p) => this.change(p));
+    const most = Math.max(0, ...changes);
+    // Leave a list alone while it's open, so it doesn't close under your thumb.
+    if (document.activeElement && document.activeElement.tagName === "SELECT" && this.cards.contains(document.activeElement)) {
+      document.activeElement.onblur = () => this.load();
+      return;
+    }
+    show(this.cards, probes.map((p, i) => this.card(p, changes[i], changes[i] === most && most >= 1, used)));
+  },
+
+  card(p, change, warming, used) {
+    const errors = p.noReply + p.corrupt + p.jumps + p.stale;
+    const state = !p.found || p.usedF === null ? (p.age === undefined ? "Never answered" : "Not answering") : p.missingPower ? "Red power wire isn't connected" : "";
+    return h("section", { class: "card", id: `probe-${p.rom}` },
+      h("div", { class: "row spread" },
+        h("div", {}, h("div", { class: "big num" }, temp(p.usedF, 1)),
+          h("div", { class: "dim small num" }, p.usedF === null ? `Last reading ${temp(p.rawF, 1)}` : `${change >= 0 ? "+" : "−"}${Math.abs(change).toFixed(1)}° in 30 s`)),
+        warming ? h("span", { class: "pill heat" }, "Warming") : state ? h("span", { class: "pill warn" }, state) : h("span", { class: "dim" }, `Connector ${p.bus}`)),
+      h("label", { class: "field" }, h("span", { class: "dim small" }, "Where it is"),
+        h("select", { onchange: (e) => this.assign(p, e.target, used) },
+          h("option", { value: "", selected: !p.role }, "Not assigned"),
+          Object.entries(PLACES).map(([role, name]) => h("option", { value: role, selected: p.role === role },
+            used.has(role) && p.role !== role ? `${name} (in use)` : name)))),
+      h("details", {}, h("summary", { class: "dim small" }, errors ? `${errors} reading problems, address, and raw value` : "Address and raw value"),
+        h("dl", { class: "facts small num" },
+          [["Address", p.rom], ["Raw reading", temp(p.rawF, 2)], ["Good readings", p.accepted], ["No reply", p.noReply],
+            ["Damaged", p.corrupt], ["Sudden jumps", p.jumps], ["Lost trust", p.stale], ["Last problem", p.lastProblem || "none"]]
+            .map(([k, v]) => [h("dt", {}, k), h("dd", {}, String(v))]))));
+  },
+
+  async assign(p, select, used) {
+    const role = select.value;
+    const other = role && used.get(role);
+    if (other && other.rom !== p.rom && !await ask({
+      title: `Move ${PLACES[role]} to this probe?`, yes: "Move it",
+      body: h("p", {}, `Another probe, reading ${temp(other.usedF, 1)}, is there now. It will become unassigned.`),
+    })) {
+      select.value = p.role;
+      return;
+    }
+    await doing(select, () => put(`/api/sensors/${p.rom}`, { role }), role ? `Saved as ${PLACES[role]}` : "Unassigned");
+    select.value = p.role;
+    select.blur();
+    await this.load();
+  },
+};
+
+// ---- Test ----
+
+pages.test = {
+  title: "Test", icon: "play", extra: true,
+  build(root) {
+    this.seconds = 30;
+    this.maxPlate = 90;
+    const time = h("select", { onchange: () => { this.seconds = Number(time.value); } },
+      [[5, "5 seconds"], [30, "30 seconds"], [60, "1 minute"], [300, "5 minutes"], [600, "10 minutes"], [1800, "30 minutes"], [3600, "1 hour"], [7200, "2 hours"]]
+        .map(([v, text]) => h("option", { value: v, selected: v === this.seconds }, text)));
+    const plate = h("select", { onchange: () => { this.maxPlate = Number(plate.value); } },
+      [80, 85, 90, 95, 100, 105, 110, 115].map((v) => h("option", { value: v, selected: v === this.maxPlate }, `${v}°F`)));
+    this.zones = h("div", { class: "stack" });
+    this.others = h("div", { class: "stack" });
+    this.shunt = h("section", { class: "card live" });
+    root.append(
+      h("div", { class: "row spread" }, h("h1", {}, "Test outputs"),
+        h("button", { class: "danger", onclick: (e) => doing(e.currentTarget, async () => { await stopTests(); await app.refresh(); }, "All tests stopped") }, "Stop all tests")),
+      h("p", { class: "dim" }, "Each test turns itself off. Tests work in every mode."),
+      h("section", { class: "card" }, h("div", { class: "grid2" },
+        h("label", { class: "field" }, "Run for", time),
+        h("label", { class: "field" }, "Stop a zone when its plate reaches", plate))),
+      h("div", { class: "grid2" },
+        h("section", { class: "card" }, h("h2", {}, "Heaters"), h("p", { class: "dim small" }, "One at a time. A zone needs a working plate probe."), this.zones),
+        h("section", { class: "card" }, h("h2", {}, "Fans, buzzer, and spare"), this.others)),
+      this.shunt);
+  },
+
+  live(s) {
+    const row = (o, i) => {
+      const reading = i < 4 ? `Plate ${temp(s.zones[i].plateF, 1)}` : "";
+      const state = o.testing ? `On, ${duration(o.secondsLeft)} left` : o.on ? "On automatically" : "Off";
+      return h("div", { class: "row spread" },
+        h("div", { class: "grow" }, h("div", {}, i < 4 ? s.zones[i].name : OUTPUTS[o.name]),
+          h("div", { class: "dim small num" }, [state, reading].filter(Boolean).join(" · "))),
+        h("button", {
+          class: o.testing ? "danger" : "", style: "min-width:96px", "aria-label": `${o.testing ? "Stop" : "Turn on"} ${OUTPUTS[o.name]}`,
+          onclick: (e) => doing(e.currentTarget, async () => {
+            await post(`/api/outputs/${o.name}/test`, o.testing ? { on: false } : { on: true, seconds: this.seconds, maxPlateF: this.maxPlate });
+            await app.refresh();
+          }),
+        }, o.testing ? "Stop" : "Turn on"));
+    };
+    show(this.zones, s.outputs.slice(0, 4).map((o, i) => row(o, i)));
+    show(this.others, s.outputs.slice(4).map((o, i) => row(o, i + 4)));
+    const b = s.battery;
+    show(this.shunt, h("h2", {}, "Battery shunt"), b.fresh
+      ? h("dl", { class: "facts num" }, [["Voltage", `${fixed(b.volts, 2)} V`], ["Current", `${fixed(b.amps, 2)} A`], ["Charge", b.soc === null ? "not known" : `${b.soc}%`],
+        ["Remaining", `${fixed(b.remainingAh, 1)} Ah`], ["Shunt temperature", temp(b.shuntTempF)], ["Direction code", b.direction]]
+        .map(([k, v]) => [h("dt", {}, k), h("dd", {}, String(v))]))
+      : h("p", { class: "dim" }, "No reply. It needs the RS-485 adapter connected."));
+  },
+};
+
+// ---- System ----
+
+pages.system = {
+  title: "System", icon: "wifi", extra: true,
+  build(root) {
+    this.wifi = h("dl", { class: "facts num live" });
+    this.mode = h("div");
+    this.info = h("dl", { class: "facts num live" });
+    this.health = h("dl", { class: "facts num live" });
+    this.healthAt = 0;
+    root.append(h("h1", {}, "System"), h("div", { class: "grid2" },
+      h("section", { class: "card" }, h("h2", {}, "WiFi"), this.wifi, this.mode),
+      this.trailerForm(), this.ownForm(), this.backup(), this.update(),
+      h("section", { class: "card" }, h("h2", {}, "Controller"), this.info,
+        h("div", { class: "row" }, h("button", { onclick: () => this.restart() }, "Restart"),
+          h("button", { class: "danger", onclick: () => this.factoryReset() }, "Factory reset"))),
+      h("section", { class: "card" }, h("h2", {}, "Diagnostics"), this.health,
+        h("p", { class: "dim small" }, "If reply times are long but the controller's part is short, the delay is in the WiFi. Spare stack is for the main loop and the web server."))));
+  },
+
+  live(s) {
+    const w = s.wifi;
+    if (Date.now() - this.healthAt > 5000) this.showHealth();
+    this.forget.hidden = !w.network;
+    const facts = (list) => list.filter(Boolean).map(([k, v]) => [h("dt", {}, k), h("dd", {}, String(v))]);
+    const state = { connected: "Connected to the trailer", connecting: "Joining the trailer's WiFi", own: "Using the heater's own WiFi", "own-only": "Using the heater's own WiFi" }[w.state];
+    show(this.wifi, facts([["Status", state], ["Address", w.ip], w.network && ["Trailer network", w.network], ["Own network", w.ownName],
+      w.signal !== undefined && ["Signal", `${w.signal} dBm, ${w.signal > -60 ? "strong" : w.signal > -72 ? "good" : "weak"}`]]));
+    show(this.mode, choice("WiFi mode", [[false, "Join the trailer"], [true, "Own WiFi only"]], w.apOnly, (apOnly, button) => this.setMode(apOnly, button)),
+      h("p", { class: "dim small", style: "margin-top:.5rem" }, w.apOnly ? "The trailer's WiFi is never tried." : "If the trailer's WiFi is missing, the heater offers its own and keeps trying."));
+    show(this.info, facts([["Firmware", s.version], ["Running for", duration(s.uptime)], ["Clock", s.time ? clock(s.time) : "not set"],
+      ["Free memory", `${Math.round(s.freeMemory / 1024)} KB`], ["Log space used", `${s.logUsedKB} of ${s.logTotalKB} KB`]]));
+  },
+
+  async showHealth() {
+    this.healthAt = Date.now();
+    const d = await get("/api/diagnostics").catch(() => null);
+    if (!d) return;
+    const kb = (bytes) => `${Math.round(bytes / 1024)} KB`;
+    const waits = [...app.waits].sort((a, b) => a - b);
+    const facts = [
+      ["Reply time here", waits.length ? `${Math.round(waits[waits.length >> 1])} ms, slowest ${Math.round(waits[waits.length - 1])}` : "--"],
+      ["Replies lost here", app.lost],
+      ["Controller's part", `${fixed(d.requestMs, 0)} ms, slowest ${d.requestSlowestMs}`],
+      ["Main loop busy", `${d.loopBusy}%, longest ${d.loopSlowestMs} ms`],
+      ["Memory free", `${kb(d.memoryFree)} of ${kb(d.memoryTotal)}`],
+      ["Lowest so far", kb(d.memoryLowest)],
+      ["Largest free block", kb(d.memoryLargestBlock)],
+      ["Spare stack", `${fixed(d.loopStackFree / 1024, 1)} and ${fixed(d.webStackFree / 1024, 1)} KB`],
+      ["Requests answered", `${d.requests}${d.refused ? `, ${d.refused} refused for low memory` : ""}`],
+      ["WiFi drops since start", d.wifiDrops],
+      ["WiFi access point", d.accessPoint || "--"],
+      ["Moves to a stronger one", d.wifiMoves]];
+    show(this.health, facts.map(([k, v]) => [h("dt", {}, k), h("dd", {}, String(v))]));
+  },
+
+  async setMode(apOnly, button) {
+    if (app.status && app.status.wifi.apOnly === apOnly) return;
+    if (apOnly && !await ask({
+      title: "Use only the heater's own WiFi?", yes: "Use own WiFi",
+      body: h("p", {}, `You'll be disconnected. Join "${app.status.wifi.ownName}", then open http://192.168.4.1.`),
+    })) return;
+    await doing(button, () => put("/api/wifi", { apOnly }), "Saved. WiFi is changing now.");
+  },
+
+  trailerForm() {
+    const name = h("input", { maxlength: 32, required: true, autocomplete: "off", autocapitalize: "none", spellcheck: "false" });
+    const password = h("input", { type: "password", maxlength: 63, autocomplete: "off" });
+    const list = h("div", { class: "stack" });
+    const look = async (button) => {
+      await doing(button, async () => {
+        await post("/api/wifi/scan");
+        list.replaceChildren(h("p", { class: "dim" }, "Looking..."));
+        for (let i = 0; i < 12; i++) {
+          await new Promise((r) => { setTimeout(r, 1000); });
+          const found = await get("/api/wifi/networks");
+          if (found.scanning) continue;
+          list.replaceChildren(...(found.networks.length ? found.networks.map((n) => h("button", {
+            type: "button", style: "justify-content:space-between", onclick: () => { name.value = n.name; password.focus(); },
+          }, h("span", {}, n.name), h("span", { class: "dim small" }, `${n.signal > -60 ? "Strong" : n.signal > -72 ? "Good" : "Weak"}${n.open ? ", open" : ""}`)))
+            : [h("p", { class: "dim" }, "No networks found.")]));
+          return;
+        }
+        list.replaceChildren(h("p", { class: "dim" }, "That took too long. Try again."));
+      });
+    };
+    this.forget = h("button", {
+      type: "button", hidden: true, onclick: async (e) => {
+        const button = e.currentTarget;
+        if (await ask({ title: "Forget the trailer's WiFi?", yes: "Forget it", body: h("p", {}, "The heater will switch to its own WiFi.") })) {
+          doing(button, () => put("/api/wifi", { forget: true }), "Forgotten");
+        }
+      },
+    }, "Forget it");
+    return h("form", {
+      class: "card", onsubmit: async (e) => {
+        e.preventDefault();
+        const saved = await doing(e.submitter, () => put("/api/wifi", { network: name.value, password: password.value }));
+        if (!saved) return;
+        password.value = "";
+        await ask({
+          title: `Joining ${name.value}`, yes: "OK",
+          body: [h("p", {}, "The heater's own WiFi turns off while it tries. Put your phone on the trailer's WiFi, then open ", h("a", { href: "http://batteryheater.local" }, "http://batteryheater.local"), ". The heater's screen shows its address too."),
+            h("p", { class: "dim" }, "If it can't join within 45 seconds, its own WiFi comes back.")],
+        });
+      },
+    }, h("h2", {}, "Join the trailer's WiFi"),
+    h("button", { type: "button", onclick: (e) => look(e.currentTarget) }, "Look for networks"), list,
+    h("label", { class: "field" }, "Network name", name), h("label", { class: "field" }, "Password", password),
+    h("div", { class: "row" }, h("button", { class: "primary" }, "Join"), this.forget));
+  },
+
+  ownForm() {
+    const name = h("input", { maxlength: 32, required: true, autocomplete: "off", autocapitalize: "none", spellcheck: "false", value: app.status ? app.status.wifi.ownName : "battery_heater" });
+    const password = h("input", { type: "password", minlength: 8, maxlength: 63, autocomplete: "new-password", placeholder: "Leave empty to keep the current one" });
+    return h("form", {
+      class: "card", onsubmit: async (e) => {
+        e.preventDefault();
+        const button = e.submitter;
+        if (!await ask({
+          title: "Change the heater's own WiFi?", yes: "Change it",
+          body: h("p", {}, `If you're connected to it now, you'll be disconnected. Rejoin "${name.value}"${password.value ? " with the new password" : ""}.`),
+        })) return;
+        if (await doing(button, () => put("/api/wifi", { ownName: name.value, ownPassword: password.value }), "Saved")) password.value = "";
+      },
+    }, h("h2", {}, "The heater's own WiFi"),
+    h("label", { class: "field" }, "Network name", name), h("label", { class: "field" }, "New password", password),
+    h("button", { class: "primary" }, "Save"));
+  },
+
+  backup() {
+    const file = h("input", { type: "file", accept: ".json,application/json", "aria-label": "Backup file" });
+    return h("section", { class: "card" }, h("h2", {}, "Settings backup"),
+      h("p", { class: "dim small" }, "Saves every setting, zone name, and probe place. WiFi names and passwords aren't included."),
+      h("button", {
+        onclick: (e) => doing(e.currentTarget, async () => {
+          const data = await get("/api/backup");
+          const link = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" })), download: `battery-heater-backup-${new Date().toISOString().slice(0, 10)}.json` });
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+        }),
+      }, "Download a backup"),
+      h("label", { class: "field" }, "Restore from a file", file),
+      h("button", { onclick: (e) => this.restore(file, e.currentTarget) }, "Check this file"));
+  },
+
+  async restore(file, button) {
+    if (!file.files[0]) return toast("Choose a backup file first", true);
+    let backup;
+    try {
+      backup = JSON.parse(await file.files[0].text());
+    } catch {
+      return toast("That file isn't a battery heater backup", true);
+    }
+    const check = await doing(button, () => post("/api/restore", { backup, apply: false }));
+    if (!check) return;
+    const label = (key) => PLACES[key] || (key === "zones" ? "Zone" : key);
+    const items = (list) => h("ul", {}, list.map((c) => h("li", {}, `${label(c.key)}: ${c.text}`)));
+    if (!check.changes.length && !check.problems.length) return toast("This file matches the current settings");
+    const go = await ask({
+      title: check.changes.length ? `Restore ${check.changes.length} changes?` : "Nothing to restore", yes: check.changes.length ? "Restore" : "OK",
+      body: [check.changes.length ? items(check.changes) : null,
+        check.problems.length ? h("div", {}, h("strong", { class: "bad" }, "These will be skipped:"), items(check.problems)) : null].filter(Boolean),
+    });
+    if (go && check.changes.length) await doing(button, () => post("/api/restore", { backup, apply: true }), "Settings restored");
+  },
+
+  update() {
+    const file = h("input", { type: "file", accept: ".bin", "aria-label": "Update file" });
+    const meter = h("div", { style: "width:0" });
+    const bar = h("div", { class: "meter", hidden: true }, meter);
+    const button = h("button", { onclick: () => this.upload(file, button, bar, meter) }, "Install update");
+    return h("section", { class: "card" }, h("h2", {}, "Update"),
+      h("p", { class: "dim small" }, "Choose firmware.bin for the controller, or littlefs.bin for these web pages. Everything turns off during an update."),
+      file, bar, button);
+  },
+
+  async upload(file, button, bar, meter) {
+    const chosen = file.files[0];
+    if (!chosen) return toast("Choose a file first", true);
+    const part = /littlefs|spiffs/i.test(chosen.name) ? "ui" : /firmware/i.test(chosen.name) ? "firmware" : "";
+    if (!part) return toast("The file must be firmware.bin or littlefs.bin", true);
+    if (!await ask({ title: `Install ${chosen.name}?`, yes: "Install", body: h("p", {}, "Everything turns off, then the controller restarts. Don't turn off its power.") })) return;
+    button.disabled = true;
+    bar.hidden = false;
+    const data = new FormData();
+    data.append("file", chosen);
+    // fetch can't report progress, so this uses the older way.
+    const x = new XMLHttpRequest();
+    const end = (text, isError) => { button.disabled = false; bar.hidden = true; toast(text, isError); };
+    x.upload.onprogress = (e) => { meter.style.width = `${(e.loaded / e.total) * 100}%`; };
+    x.onload = () => {
+      let why = "";
+      try { why = JSON.parse(x.responseText).error || ""; } catch { /* no details */ }
+      if (x.status === 200) { end("Update installed. Restarting..."); setTimeout(() => location.reload(), 9000); } else end(why || "The update failed", true);
+    };
+    x.onerror = () => end("The connection dropped, so nothing was installed. Try again.", true);
+    x.open("POST", `/api/update?part=${part}`);
+    x.setRequestHeader("X-Battery-Heater", "1");
+    x.send(data);
+  },
+
+  async restart() {
+    if (!await ask({ title: "Restart the controller?", yes: "Restart", body: h("p", {}, "Heating and fans stop for a few seconds.") })) return;
+    await doing(null, () => post("/api/restart"), "Restarting...");
+  },
+  async factoryReset() {
+    if (!await ask({
+      title: "Erase all settings?", yes: "Erase everything", danger: true, typed: "ERASE",
+      body: h("p", {}, "This erases every setting, probe place, WiFi name, and password. Everything stays off until it's set up again. The logs and energy totals are kept."),
+    })) return;
+    await doing(null, () => post("/api/factory-reset", { confirm: "ERASE" }), "Erasing. The heater's WiFi will come back without a password.");
+  },
+};

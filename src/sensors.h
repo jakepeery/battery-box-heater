@@ -37,10 +37,13 @@ Probe& at(uint8_t index);
 Probe* forRole(uint8_t role);
 // Saves the assignment. Any probe that had the role loses it.
 bool assign(uint8_t index, uint8_t role);
+// By address, for a probe that may not be connected right now.
+bool assignRom(const uint8_t rom[8], uint8_t role);
 
 const char* roleName(uint8_t role);
 uint8_t roleFromName(const char* name);  // UNASSIGNED if unknown
 void romToText(const uint8_t rom[8], char out[17]);
+bool romFromText(const char* text, uint8_t rom[8]);  // false if it isn't a valid DS18B20 address
 
 void fillZoneTemps(ZoneTemps zones[ZONE_COUNT], uint32_t now);
 

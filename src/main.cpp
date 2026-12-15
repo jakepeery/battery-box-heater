@@ -1,26 +1,38 @@
-// Battery bench temperature controller: bring-up firmware.
-//
-// For checking the wiring and recording warm-up curves. It reads the probes and the
-// battery shunt, and switches outputs by hand from the serial console. There is no
-// automatic heating and no WiFi yet. Design: docs/DESIGN.md.
+// Battery bench temperature controller. Design: docs/DESIGN.md.
 #include <Arduino.h>
 #include <esp_system.h>
 #include <esp_task_wdt.h>
 
+#if __has_include("secrets.h")
+#include <ArduinoOTA.h>
+
+#include "secrets.h"
+#endif
+
+#include "button.h"
+#include "config.h"
 #include "console.h"
+#include "control.h"
+#include "diag.h"
 #include "display.h"
+#include "energy.h"
+#include "events.h"
+#include "lock.h"
+#include "net.h"
 #include "outputs.h"
-#include "pins.h"
 #include "sensors.h"
 #include "shunt.h"
+#include "templog.h"
+#include "version.h"
+#include "wall_clock.h"
+#include "web.h"
 
-constexpr char FIRMWARE_VERSION[] = "0.1.0-bringup";
 constexpr uint32_t WATCHDOG_S = 30;
 
 static const char* resetReason() {
   switch (esp_reset_reason()) {
     case ESP_RST_POWERON: return "power on, or the EN button";
-    case ESP_RST_SW: return "software restart";
+    case ESP_RST_SW: return net::wasWifiReboot() ? "planned, after a long WiFi outage" : "planned";
     case ESP_RST_PANIC: return "CRASH";
     case ESP_RST_INT_WDT:
     case ESP_RST_TASK_WDT:
@@ -32,56 +44,98 @@ static const char* resetReason() {
 
 static void logBoot() {
   Serial.printf("\n[Boot] battery heater %s, built %s %s\n", FIRMWARE_VERSION, __DATE__, __TIME__);
-  Serial.printf("[Boot] restart cause: %s\n", resetReason());
   Serial.printf("[Boot] %s rev %u, %u cores, %u MHz\n", ESP.getChipModel(), ESP.getChipRevision(), ESP.getChipCores(),
                 ESP.getCpuFreqMHz());
   Serial.printf("[Boot] flash %u KB, free memory %u bytes, PSRAM %u bytes\n", ESP.getFlashChipSize() / 1024,
                 ESP.getFreeHeap(), ESP.getPsramSize());
 }
 
-// The BOOT button turns everything off.
-static void pollButton(uint32_t now) {
-  static bool pressed = false;
-  static uint32_t lastCheckAt = 0;
-  static uint8_t lowCount = 0;
-  if (now - lastCheckAt < 10) return;
-  lastCheckAt = now;
-  if (digitalRead(PIN_BOOT_BUTTON) == LOW) {
-    if (lowCount < 3) lowCount++;
-  } else {
-    lowCount = 0;
-    pressed = false;
-  }
-  if (lowCount == 3 && !pressed) {
-    pressed = true;
-    outputs::stopAll("BOOT button");
-    Serial.println("[Button] BOOT pressed, everything is off");
-  }
+static void beginOta() {
+#ifdef OTA_PASSWORD
+  ArduinoOTA.setHostname(net::HOSTNAME);
+  ArduinoOTA.setPassword(OTA_PASSWORD);
+  ArduinoOTA.setMdnsEnabled(false);  // the WiFi code announces the name already
+  // Rides out lost packets. It may wait this long 4 times in a row, which must stay under WATCHDOG_S.
+  ArduinoOTA.setTimeout(5000);
+  ArduinoOTA.setRebootOnSuccess(false);  // restartSoon() saves the logs first
+  // Stays false if an update through the web page is already running, so that a refused
+  // attempt here can't end that one.
+  static bool started = false;
+  ArduinoOTA.onStart([] {
+    StateLock lock;
+    started = true;
+    const bool ui = ArduinoOTA.getCommand() == U_SPIFFS;
+    if (ui) web::stopPages();
+    control::setUpdating(true);
+    events::add("%s update started over WiFi", ui ? "Web page" : "Firmware");
+  });
+  ArduinoOTA.onProgress([](unsigned done, unsigned total) {
+    esp_task_wdt_reset();
+    display::showUpdate(total ? done * 100ULL / total : 0);
+  });
+  ArduinoOTA.onEnd([] {
+    StateLock lock;
+    started = false;
+    control::restartSoon("update finished");
+  });
+  ArduinoOTA.onError([](ota_error_t error) {
+    StateLock lock;
+    if (!started) return;
+    started = false;
+    events::add("Update over WiFi failed, code %u", error);
+    control::setUpdating(false);
+    web::startPages();
+  });
+  ArduinoOTA.begin();
+#endif
 }
 
 void setup() {
   outputs::begin();  // first, so nothing can be on while the rest starts
+  Serial.setRxBufferSize(2048);  // a busy moment mustn't lose part of a "load" line
   Serial.begin(115200);
-  pinMode(PIN_BOOT_BUTTON, INPUT_PULLUP);
+  button::begin();
   logBoot();
 
   esp_task_wdt_init(WATCHDOG_S, true);
   esp_task_wdt_add(nullptr);
 
+  StateLock::begin();
+  StateLock lock;  // the other tasks wait until everything is ready
+  wallclock::begin();
+  events::begin();
+  config::begin();
   display::begin();
   sensors::begin();
   shunt::begin();
-  Serial.println("[Boot] ready, all outputs off. Type: help");
+  energy::begin();
+  templog::begin();
+  net::begin();
+  control::begin();
+  web::begin();
+  beginOta();
+  events::add("Started %s: %s", FIRMWARE_VERSION, resetReason());
+  Serial.println("[Boot] ready. Type: help");
 }
 
 void loop() {
   esp_task_wdt_reset();
-  // Each call gets the current time, because reading the probes takes a while.
-  pollButton(millis());
-  sensors::poll(millis());
-  outputs::update(millis());
-  shunt::poll(millis());
-  console::poll(millis());
-  display::poll(millis());
-  delay(1);
+  {
+    StateLock lock;
+    const uint32_t started = micros();  // after the lock, so waiting for the web server isn't counted
+    // Each call gets the current time, because reading the probes takes a while.
+    button::poll(millis());
+    sensors::poll(millis());
+    control::poll(millis());
+    outputs::update(millis());
+    shunt::poll(millis());
+    console::poll(millis());
+    config::poll(millis());
+    display::poll(millis());
+    diag::loopPass(micros() - started);
+  }
+#ifdef OTA_PASSWORD
+  if (net::setupDone()) ArduinoOTA.handle();  // holds up this loop during an update, with every output off
+#endif
+  delay(2);  // lets the web server have its turn
 }

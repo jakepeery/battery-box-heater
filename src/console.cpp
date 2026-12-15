@@ -1,5 +1,15 @@
 #include "console.h"
 
+#include <ArduinoJson.h>
+#include <WiFi.h>
+#include <esp_rom_crc.h>
+#include <esp_phy_init.h>
+#include <esp_wifi.h>
+
+#include "api.h"
+#include "control.h"
+#include "events.h"
+#include "net.h"
 #include "outputs.h"
 #include "sensors.h"
 #include "shunt.h"
@@ -13,6 +23,12 @@ constexpr uint8_t MAX_WORDS = 4;
 char line[80];
 size_t length = 0;
 bool tooLong = false;
+// "load" lines are longer and can hold passwords, so they're never printed.
+constexpr size_t MAX_LOAD = 6144;
+constexpr uint32_t LOAD_GAP_MS = 5000;
+String load;
+bool loading = false;
+uint32_t loadAt = 0;
 uint32_t csvEveryMs = 0;
 uint32_t lastCsvAt = 0;
 
@@ -28,12 +44,97 @@ void help() {
       "  on <output> [seconds] [max plate F]   default 300 s, longest 7200 s\n"
       "  off [output]            no name turns everything off. The BOOT button does too.\n"
       "  A zone needs a working plate probe, and only one zone runs at a time.\n"
+      "  Nothing turns on until the WiFi password is set on the web page.\n"
       "Battery shunt (read only)\n"
       "  shunt                   latest readings\n"
       "  shunt raw on|off        show replies exactly as received\n"
       "  shunt addr <1-99>       which unit to talk to\n"
       "Other\n"
-      "  status                  outputs, memory, uptime\n\n");
+      "  load <crc> <json>       set up WiFi and settings. Sent by scripts/setup_board.py\n"
+      "  status                  web page address, outputs, memory, uptime\n"
+      "  radio                   WiFi transmit power limit and signal\n"
+      "  radio recalibrate       redo the radio's factory-style tuning, then restart\n\n");
+}
+
+// Takes "<crc32 in hex> <json>". Nothing is changed unless all of it arrived intact.
+void commandLoad() {
+  if (load.length() >= MAX_LOAD) {
+    Serial.println("[Load] failed: that's too long");
+    return;
+  }
+  char* json = nullptr;
+  const uint32_t crc = strtoul(load.c_str(), &json, 16);
+  while (*json == ' ') json++;
+  JsonDocument doc;
+  if (esp_rom_crc32_le(0, reinterpret_cast<const uint8_t*>(json), strlen(json)) != crc ||
+      deserializeJson(doc, static_cast<const char*>(json)) || !doc.is<JsonObject>()) {
+    Serial.println("[Load] failed: it arrived damaged, so nothing was changed. Try again");
+    return;
+  }
+  if (outputs::anyOn()) {
+    Serial.println("[Load] failed: turn everything off first");
+    return;
+  }
+  const char* why = nullptr;
+  const bool hasBackup = !doc["backup"].isNull();
+  if (hasBackup) {
+    // Check the file before changing anything.
+    JsonDocument check;
+    if (api::restore(doc["backup"], false, check) != 200) why = check["error"] | "the backup can't be used";
+    if (why) {
+      Serial.printf("[Load] failed: %s\n", why);
+      return;
+    }
+  }
+  const char* ownPassword = doc["ownPassword"] | "";
+  if (*ownPassword) {
+    const String name = doc["ownName"] | net::info().apName;
+    if ((why = net::setOwnNetwork(name.c_str(), ownPassword))) {
+      Serial.printf("[Load] failed: own network: %s\n", why);
+      return;
+    }
+    Serial.println("[Load] own network password set");
+  }
+  if (hasBackup) {
+    JsonDocument result;
+    api::restore(doc["backup"], true, result);
+    for (JsonObject c : result["changes"].as<JsonArray>()) {
+      Serial.printf("[Load] %s: %s\n", c["key"] | "", c["text"] | "");
+    }
+    for (JsonObject p : result["problems"].as<JsonArray>()) {
+      Serial.printf("[Load] not restored, %s: %s\n", p["key"] | "", p["text"] | "");
+    }
+    Serial.printf("[Load] settings restored: %u changes, %u problems\n", result["changes"].size(),
+                  result["problems"].size());
+  }
+  const char* network = doc["network"] | "";
+  if (*network) {
+    if ((why = net::setTrailerNetwork(network, doc["password"] | ""))) {
+      Serial.printf("[Load] failed: WiFi: %s\n", why);
+      return;
+    }
+    Serial.printf("[Load] WiFi network saved: %s\n", network);
+  }
+  events::add("Set up over USB");
+  Serial.println("[Load] done");
+}
+
+void commandRadio(const char* what) {
+  if (what && strcasecmp(what, "recalibrate") != 0) {
+    Serial.println("Use: radio [recalibrate]");
+  } else if (!what) {
+    int8_t quarterDbm = 0;
+    esp_wifi_get_max_tx_power(&quarterDbm);
+    Serial.printf("[Radio] transmit limit %.1f dBm, hears the access point at %d dBm\n", quarterDbm / 4.0f,
+                  static_cast<int>(WiFi.RSSI()));
+  } else if (outputs::anyOn()) {
+    Serial.println("Turn everything off first");
+  } else {
+    // The stored tuning is only touched up at each start. Without it, the next start tunes from scratch.
+    const esp_err_t e = esp_phy_erase_cal_data_in_nvs();
+    Serial.printf("[Radio] clearing the stored tuning: %s\n", esp_err_to_name(e));
+    if (e == ESP_OK) control::restartSoon("radio recalibration");
+  }
 }
 
 void printTemps(uint32_t now) {
@@ -84,6 +185,8 @@ void printCsv(uint32_t now) {
 void printStatus(uint32_t now) {
   Serial.printf("[Status] up %u s, free memory %u bytes (lowest %u)\n", now / 1000, ESP.getFreeHeap(),
                 ESP.getMinFreeHeap());
+  const net::Info wifi = net::info();
+  Serial.printf("[Status] web page at http://%s%s\n", wifi.ip, wifi.passwordSet ? "" : " (no password set yet)");
   for (uint8_t o = 0; o < OUT_COUNT; o++) {
     if (outputs::on(o)) {
       Serial.printf("[Status] %-6s ON, %u s left\n", outputs::name(o), outputs::secondsLeft(o, now));
@@ -217,6 +320,8 @@ void run(char* text, uint32_t now) {
     commandCsv(word[1], now);
   } else if (is("shunt")) {
     commandShunt(word[1], word[2], now);
+  } else if (is("radio")) {
+    commandRadio(word[1]);
   } else if (is("status")) {
     printStatus(now);
   } else {
@@ -227,8 +332,24 @@ void run(char* text, uint32_t now) {
 }  // namespace
 
 void poll(uint32_t now) {
-  for (int budget = 64; budget > 0 && Serial.available(); budget--) {
+  if (loading && now - loadAt > LOAD_GAP_MS) {
+    Serial.println("[Load] failed: the rest never arrived, so nothing was changed");
+    loading = false;
+    load = String();
+  }
+  for (int budget = loading ? 512 : 64; budget > 0 && Serial.available(); budget--) {
     const char c = static_cast<char>(Serial.read());
+    if (loading) {
+      loadAt = now;
+      if (c == '\n' || c == '\r') {
+        commandLoad();
+        loading = false;
+        load = String();
+      } else if (load.length() < MAX_LOAD) {
+        load += c;
+      }
+      continue;
+    }
     if (c == '\n' || c == '\r') {
       line[length] = '\0';
       if (tooLong) {
@@ -244,6 +365,12 @@ void poll(uint32_t now) {
     } else if (c >= ' ' && c <= '~') {
       if (length < sizeof line - 1) {
         line[length++] = c;
+        if (length == 5 && strncasecmp(line, "load ", 5) == 0) {
+          length = 0;
+          loading = true;
+          loadAt = now;
+          load.reserve(2048);
+        }
       } else {
         tooLong = true;
       }

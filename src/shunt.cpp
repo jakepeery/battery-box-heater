@@ -124,6 +124,8 @@ void setShowRaw(bool on) { showRaw = on; }
 bool fresh(uint32_t now) { return everLive && now - lastLiveAt <= STALE_MS; }
 const ShuntLive& live() { return latest; }
 
+float capacity() { return capacityAh > 0 ? capacityAh : NAN; }
+
 float stateOfCharge(uint32_t now) {
   if (!fresh(now) || capacityAh <= 0) return NAN;
   return constrain(latest.remainingAh / capacityAh * 100.0f, 0.0f, 100.0f);

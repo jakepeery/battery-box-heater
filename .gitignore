@@ -1,6 +1,6 @@
 .pio/
 .vscode/
 # Passwords and other local build settings
-secrets.ini
+include/secrets.h
 # Flash backups can contain WiFi passwords
 backup/

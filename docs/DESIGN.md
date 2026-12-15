@@ -1,6 +1,6 @@
 # Battery bench temperature controller: design
 
-Status: hardware bring-up in progress. The bring-up firmware is written; automatic control, WiFi, and the web UI are not. Branch `Redux-heater-only`. Wiring is in [WIRING.md](WIRING.md).
+Status: firmware 0.2.2 has automatic control, WiFi, the web UI, and the API. It's tested on the bench board with no outputs switched on; heating, fans, the buzzer, and the battery shunt still need testing on real hardware. Branch `Redux-heater-only`. Wiring is in [WIRING.md](WIRING.md).
 
 This controller keeps the trailer's two battery boxes in a safe temperature range. It heats the batteries in pairs, one pair per aluminum plate, and runs the bench cooling fans. It also estimates how much energy the heating system itself uses.
 
@@ -84,7 +84,7 @@ Every pin is used as the original board is wired, except the single-sensor conne
 
 ## Control
 
-All temperatures are stored in °C and shown in °F by default. Every threshold below is a setting with the default shown, and can be changed on the Setup page (see [Settings](#settings)). The defaults are estimates until the zones are characterized.
+Settings and the UI use °F. Every threshold below is a setting with the default shown, and can be changed on the Settings page (see [Settings](#settings)). The defaults are estimates until the zones are characterized.
 
 ### Heater zone (×4, each runs on its own)
 
@@ -101,6 +101,25 @@ The colder of the zone's two batteries decides whether heat is needed. The plate
 - **Maximum run time:** after `maxRun` (12 h) in Heating without reaching `heatOff`, the zone rests for `maxRest` (30 min), raises a warning, then tries again. Two pads warm two batteries only about 4–5 °F per hour before losses, so a long run from a deep chill is normal.
 - **Failed or loose probe:** see [Probe failures and follow mode](#probe-failures-and-follow-mode).
 - The on/off cycling around the plate target acts as slow PWM. The plate's thermal mass smooths it out, so a fixed time-proportioned window isn't expected to be needed.
+
+### Night heating
+
+Optional, and off by default. While nothing can charge the batteries, they only need to stay above their lowest discharge temperature, which takes less power than keeping them ready to charge.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `nightHeat` | Off | Turns this on |
+| `nightOn` | 20 °F | At night, a zone heats only when its colder battery is below this, and stops 5 °F above it |
+| `nightStart` | 5:00 PM | Night begins |
+| `readyBy` | 8:00 AM | Night ends, and the batteries should be up to `heatOn` |
+| `warmRate` | 4 °F per hour | How fast the pads warm the batteries |
+
+- **Morning warm-up:** each zone starts by itself once (`heatOn` − colder battery) ÷ `warmRate` is at least the time left until `readyBy`. From 20 °F that's 5 hours before. Once started it carries on until morning, and then to `heatOff` as usual.
+- **Clock not set:** it's never night, so the batteries are kept warm.
+- **Safety rules, drain limits, and follow mode** work the same at night. Until `readyBy`, the "heating not keeping up" warning uses 5 °F below `nightOn`.
+- **Charging at night:** a battery below its BMS's charging limit won't accept a charge. Turn this off when running a generator or using shore power at night.
+- **Daylight saving:** the local time offset comes from the last browser that opened the page. After the clocks change, open the page once.
+- **Before turning it on:** check the discharge temperature limit in the battery's manual, and set `warmRate` from a measured warm-up on a cold morning.
 
 ### Probe failures and follow mode
 
@@ -148,7 +167,7 @@ One bad read never turns a heater off by itself. A bad read is thrown away, and 
 | Fault | A sensor stale for 2 minutes is reported as a sensor fault and sounds the warning alarm. A short dropout only shows as stale. |
 | Recover | After going stale, a sensor needs 3 accepted reads in a row before control uses it again. The alert stays listed until you clear it. |
 | Stuck | A sensor whose reading hasn't changed at all in 6 hours is reported as a warning. A real DS18B20 reading jitters by about 0.1 °F. |
-| Count | Each sensor keeps counts of rejected reads, spikes, and stale events since boot, shown on the Sensors page, in `/api/sensors`, and in `/metrics`. A flaky probe or splice shows up as a rising count well before it causes a fault. |
+| Count | Each sensor keeps counts of rejected reads, spikes, and stale events since boot, shown on the Probes page, in `/api/sensors`, and in `/metrics`. A flaky probe or splice shows up as a rising count well before it causes a fault. |
 
 ### Heater safety (per zone)
 
@@ -199,7 +218,7 @@ The firmware sounds the buzzer for conditions that put the batteries at risk. Se
 - **Silencing never changes control.** Every safety action still happens.
 - **No alarm** for WiFi loss or anything else that doesn't affect the batteries.
 - **Visible too:** every alert, its reason, and whether it's silenced show on the OLED, in the UI, and in `/api/status`.
-- **Boot chirp:** the firmware gives one short chirp at every startup, so a reboot is audible. The planned restart during a WiFi outage is silent.
+- **Boot chirp:** the firmware gives one short chirp at startup, so a reboot is audible. It's silent in `all-off` mode and after the planned restart during a WiFi outage.
 
 **Limit:** if the controller loses power or its buzzer fails, nothing sounds. A hang is handled by the 30 s watchdog, which reboots the controller (the boot chirp gives an audible sign it happened). A dead controller is covered by an external watchdog: see [External watchdog](#external-watchdog-required-before-relying-on-the-heater).
 
@@ -207,10 +226,11 @@ The firmware sounds the buzzer for conditions that put the batteries at risk. Se
 
 The Test page and the API can switch any output on or off by hand: each zone, each fan, the buzzer, and the spare output.
 
-- **Timed:** each test ends after `testTime` (5 min), or sooner if stopped. The output then returns to automatic control.
+- **Timed:** each test ends after `testTime` (5 min) unless another time is chosen (2 hours at most), or sooner if stopped. The output then returns to automatic control.
+- **One zone at a time.** A zone test also ends when its plate reaches the limit chosen for the test, 115 °F at most.
 - **Works in any mode,** including `heat-off` and `all-off`, so outputs can be checked in summer.
 - **Safety still applies:** a zone won't start, or stops, if its plate probe is missing or stale, the plate is above `plateMax`, or a battery is above `battHigh`. A zone that has lost its plate probe can't be tested this way.
-- **Visible:** a banner shows on every page while a test is running, and the event log records it.
+- **Visible:** a bar floats at the bottom of every page while a test is running, and the event log records it.
 
 ### Modes
 
@@ -219,7 +239,7 @@ The Test page and the API can switch any output on or off by hand: each zone, ea
 | Global | `auto`, `heat-off` (summer: fans still run), `all-off` |
 | Per zone | `auto`, `off` |
 
-Modes are saved and survive a reboot.
+Modes are saved and survive a reboot. A new or factory-reset controller starts in `all-off`, so nothing runs until the owner chooses `auto`. Alerts still sound in `all-off`.
 
 ## Power estimate
 
@@ -228,7 +248,7 @@ The controller knows when every load is on, so energy is estimated as on-time ×
 | Load | Current used | Source |
 | --- | --- | --- |
 | Zone *n* | V ÷ R<sub>n</sub> while on | R<sub>n</sub> = measured cold resistance of the zone's two pads in parallel (setting; default 2.88 Ω). A measured current can be entered instead. |
-| Fan *n* | Rated current while on | Setting (from the fan label) |
+| Fan *n* | Rated current while on | Setting. Default 0.15 A each, from the label of the Wathai 120 mm, 2000 RPM fans |
 | Baseline | Constant | Setting, default 60 mA (ESP32 with WiFi, OLED, sensors, after the buck converter's losses ≈ 0.8 W ≈ 1.4 Ah/day). Check once with a meter. |
 
 - **Battery voltage:** the live reading from the battery shunt. If that's stale, the `busVolts` setting (default 13.2 V) is used, which keeps accuracy to about ±10%.
@@ -238,26 +258,40 @@ The controller knows when every load is on, so energy is estimated as on-time ×
 
 | Data | Resolution | Retention | Where |
 | --- | --- | --- | --- |
-| Recent | 1 min | 24 h | RAM |
-| History | 1 h | 30 days | LittleFS, written hourly |
+| Hourly | 1 h | 48 h | LittleFS, written hourly |
 | Daily totals | 1 day | 1 year | LittleFS, written hourly |
 | Lifetime Ah and Wh totals, per load and overall | — | Until reset | NVS, written hourly |
 
-A power loss costs at most the last hour.
+A power loss costs at most the last hour. Use counted before the clock is set joins the first hour after it is.
 
 Breakdown categories: heaters (box A), heaters (box B), each zone, fans, baseline.
 
 ### Temperature log
 
-One record a minute: all 14 temperatures, each zone's target, the state of every output, and the bank's voltage, current, and state of charge.
+One record a minute, once the clock is set: all 14 temperatures, each zone's target, how long every output was on, and the bank's voltage, current, and state of charge.
 
-- **Size:** about 48 bytes a record, or 69 KB a day. The last 14 days are kept (about 970 KB).
+- **Size:** 46 bytes a record, or 66 KB a day, one file per day. The last 14 days are kept (about 930 KB).
 - **Writes:** collected in RAM and written every 10 min to limit flash wear. A power loss costs at most 10 min.
 - **Use:** temperature graphs in the UI, and a CSV download for working out warm-up rates and tuning the defaults.
 
+### Storage and memory limits
+
+Every log has a fixed limit, so logging can't fill the flash or the memory.
+
+| Data | Most it can use |
+| --- | --- |
+| Temperature log | 15 daily files of 65 KB, about 970 KB |
+| Power history | 22 KB, always the same size |
+| Event log | 24 KB |
+| **Total** | About 1,016 KB of the 1,152 KB partition |
+
+- Above 90% full, the oldest temperature files are deleted first. Cleanup looks at the files themselves, so a long time without power or a wrong clock leaves nothing behind.
+- Only 15 minutes of readings wait in memory (under 1 KB). Downloads are sent a piece at a time.
+- If free memory falls below 50 KB (normally about 200 KB), API calls are refused with error 503 until it recovers. Heating control carries on.
+
 ### Event log
 
-The last 200 events, with times: alerts raised, silenced, and cleared; follow mode starting and ending; mode and setting changes; firmware updates; and every restart with its cause.
+Events with their times, kept in two text files of about 12 KB each, enough for well over 200 events: alerts raised, silenced, and cleared; follow mode starting and ending; mode and setting changes; firmware updates; and every restart with its cause.
 
 ### Clock
 
@@ -265,15 +299,15 @@ Daily and weekly totals need the real date. The ESP32 gets it from:
 
 1. Internet time (NTP) when the WiFi has internet. The future Pi can also serve NTP.
 2. Otherwise, the browser sets it whenever the UI is opened.
-3. Until one of those happens, history is kept by uptime and marked "clock not set".
+3. Until one of those happens, events show only the uptime, and the temperature log and power history wait.
 
 No real-time clock module is needed. A DS3231 can be added later if gaps after power loss become a problem.
 
 ## Settings
 
-Settings are stored with the ESP32 `Preferences` library (NVS) and edited on the Setup page or through `PUT /api/config`, with no recompile. Both use the same names and limits. Each has a default, a unit, and a short explanation on the page, plus a "reset to default" button. Changes apply immediately. `Preferences` limits names to 15 characters.
+Settings are stored with the ESP32 `Preferences` library (NVS) and edited on the Settings page or through `PUT /api/config`, with no recompile. Both use the same names and limits. Each has a default, a unit, and a short explanation on the page, plus a "Default" link that puts it back. Changes apply immediately. `Preferences` limits names to 15 characters.
 
-**Adjustable:** every threshold and time in this document, modes, zone names and enables, sensor assignments, zone resistances, fan currents, `busVolts`, baseline current, units, and WiFi.
+**Adjustable:** every threshold and time in this document, modes, zone names, sensor assignments, zone resistances, fan currents, `busVolts`, baseline current, and WiFi.
 
 **Fixed in firmware:** pin assignments, the watchdog time, and the hard limits below. The API has no login, so the firmware checks every change against these limits and rejects anything outside them, with a message saying why. An invalid stored value falls back to its default.
 
@@ -281,6 +315,9 @@ Settings are stored with the ESP32 `Preferences` library (NVS) and edited on the
 | --- | --- | --- |
 | `heatOn` | 40 °F | 34–55 °F |
 | `heatOff` | 50 °F | `heatOn` + 2 to 65 °F |
+| `nightOn` | 20 °F | 10–40 °F, at or below `heatOn` |
+| `nightStart` / `readyBy` | 5:00 PM / 8:00 AM | Any time |
+| `warmRate` | 4 °F per hour | 1–15 °F |
 | `battStop` | 70 °F | `heatOff` + 5 to 80 °F |
 | `plateStart` | 75 °F | 60–90 °F |
 | `plateCap` | 105 °F | `plateStart` to 108 °F |
@@ -291,7 +328,7 @@ Settings are stored with the ESP32 `Preferences` library (NVS) and edited on the
 | `ahLimit` | 150 Ah per 24 h | 10–500 Ah, or off |
 | `lowVolts` / `lowVoltsOk` | 12.4 / 13.0 V | 11.5–13.4 V, at least 0.3 V apart |
 | `minSoc` | 30% | 5–90%, or off |
-| `testTime` | 5 min | 10 s–30 min |
+| `testTime` | 5 min | 30 s–30 min |
 | `probeDiff` / `probeDiffTime` | 10 °F / 30 min | 5–30 °F / 5 min–4 h |
 | `riseMin` / `riseWindow` | 3 °F / 15 min | 1–20 °F / 5–60 min |
 | `fan1On` / `fan2On` / `fanOff` | 88 / 95 / 84 °F | 80–110 °F, with `fanOff` at least 3 °F below `fan1On`, and `fan2On` at or above `fan1On` |
@@ -301,7 +338,7 @@ Settings are stored with the ESP32 `Preferences` library (NVS) and edited on the
 | `fanNoAir` | 80 °F | 70–100 °F |
 | `offRise` / `offWindow` | 5 °F / 15 min | 2–20 °F / 5–60 min |
 
-The remaining settings get limits when they're coded.
+The full list, with limits and descriptions, is the table in [settings.cpp](../lib/core/src/settings.cpp).
 
 ## WiFi, updates, and storage
 
@@ -314,20 +351,23 @@ WiFi works the same way as `garage-heater-v2` (its `src/webserver.cpp`), which h
 | `AP_SETUP` | The controller's own network, `battery_heater` by default, at `192.168.4.1`, with the full web UI. Open until a password is set, then password protected. After 2 min the trailer network is retried. The access point never shuts off while a phone is connected to it. |
 | `AP_ONLY` | The same network, kept on by choice. The trailer network is never tried. |
 
+Each time the controller's own network starts, it first looks around for about 2 s and uses the quietest of channels 1, 6, and 11.
+
 - **No stored network:** stays in `AP_SETUP` indefinitely.
 - **Long outage:** after 30 min offline with a stored network, the controller reboots, but only when no zone is heating, only once per outage, and without the boot chirp. Retrying carries on after the reboot. It never reboots for this in `AP_ONLY`.
 - **Station settings:**
   - `WiFi.setSleep(false)`
   - `WIFI_ALL_CHANNEL_SCAN` with `WIFI_CONNECT_AP_BY_SIGNAL`, so it joins the strongest mesh access point
+  - the ESP32 never changes access points by itself, so 30 s after joining, then every 10 min, it looks for another one if the signal is below -60 dBm. It moves if one is at least 8 dB stronger, then waits an hour before looking again. It doesn't look during an update.
   - `WiFi.persistent(false)`
   - credentials stored in NVS
 - **WiFi mode setting:**
   - `wifi` (default): join the trailer network, and keep trying forever if it drops, the same way garage-heater-v2 does. It tries for 45 s, offers the controller's own network for 2 min, then tries again. It never gives up or switches to `ap` by itself. The only pause is while a phone is connected to the controller's own network.
   - `ap`: always use the controller's own network. There's no internet time in this mode, so the clock comes from the browser.
 - **Controller network settings:** name (1–32 characters) and password (8–63 characters), both changeable at any time from the WiFi page. Changing either one disconnects your phone, so the page first shows the new details to reconnect with.
-- **Hostname and mDNS:** `Battery-Heater`, so the UI is at `http://Battery-Heater.local`.
+- **Hostname and mDNS:** `batteryHeater`, so the UI is at `http://batteryHeater.local`.
 - **Updates:** OTA from PlatformIO (`espota`) and `.bin` upload through the web UI. All heaters turn off first. Progress shows on the OLED. The watchdog is fed during transfer.
-- **OTA password:** kept in an untracked build-flags file. This differs from garage-heater-v2, which has its password in the source.
+- **OTA password:** kept in the untracked `include/secrets.h` (copy `include/secrets.example.h`). The `ota` build environment reads it from there. OTA works only after the controller's WiFi password is set. Without the file, OTA from PlatformIO is left out and updates go through the web UI or USB. This differs from garage-heater-v2, which has its password in the source.
 - **Flash layout:** a custom partition table keeps the logs and history in their own LittleFS partition, so updating the UI files doesn't erase them. Set this before the first install, because changing it later needs a USB flash.
 - **Watchdog:** task watchdog at 30 s.
 - **Boot log:** chip, heap, and flash information.
@@ -335,9 +375,10 @@ WiFi works the same way as `garage-heater-v2` (its `src/webserver.cpp`), which h
 ### First-time setup
 
 1. Connect a phone to the open `battery_heater` network. The page opens at `192.168.4.1`.
-2. Set the controller network's password. Until this is done, every other page and API call is refused and all outputs stay off.
+2. Set the controller network's password. Until this is done, every other page and API call is refused and all outputs stay off, including manual tests and the serial console's `on` command.
 3. Reconnect with the new password.
 4. Optionally join the trailer network, or choose `ap` mode. Then assign the sensors, or load a settings backup.
+5. Choose Automatic on the Home page. Until then the mode is `all-off`.
 
 - The password protects the controller's own network. On the trailer network there's no separate login, so anyone on that WiFi can use the heater's page.
 - The first password travels over an open network, so set it somewhere private, not at a busy campground.
@@ -347,13 +388,13 @@ WiFi works the same way as `garage-heater-v2` (its `src/webserver.cpp`), which h
 
 - **Download** saves every setting, zone name, sensor assignment, and shunt entry to one JSON file.
 - **Restore** loads that file. It shows what will change and asks before applying. Every value is checked against the hard limits; any that fail are listed and left unchanged.
-- **Left out:** WiFi names and all passwords.
+- **Left out:** WiFi names, all passwords, and the global mode.
 - **Versions:** the file records the firmware version. Settings missing from an older file keep their current values.
-- **Replacing the controller:** flash the spare, set its password, and restore the file. The probes keep their addresses, so the assignments still match.
+- **Replacing the controller:** flash the spare, then run `scripts/setup_board.py` over USB to set its password, join the WiFi, and restore the file in one step. See [BRINGUP.md](BRINGUP.md#set-up-a-board-over-usb). It can also be done from the web page: set the password, then restore the file. The probes keep their addresses, so the assignments still match.
 
 ### Factory reset
 
-Use the WiFi / System page, or the ESP32's BOOT button:
+Use the System page, or the ESP32's BOOT button:
 
 1. With the controller running, hold BOOT for 10 s. The OLED counts down. Letting go early cancels.
 2. When the OLED asks, let go, then press BOOT once within 10 s to confirm. Doing nothing cancels.
@@ -371,25 +412,28 @@ PlatformIO, Arduino framework, ESP32 DevKit. Libraries:
 - `paulstoffregen/OneWire` (probes are read directly, to tell a silent probe from damaged data)
 - `adafruit/Adafruit SSD1306`
 - `ottowinter/ESPAsyncWebServer-esphome`
-- `bblanchon/ArduinoJson`
+- `bblanchon/ArduinoJson` (version 7)
 - LittleFS
 
-All of these are already used by garage-heater-v2; OneWire comes with its DallasTemperature library.
+These are the same libraries garage-heater-v2 uses; OneWire comes with its DallasTemperature library.
 
 | File | Responsibility |
 | --- | --- |
 | `src/main.cpp` | Startup, watchdog, task creation |
-| `src/config.*` | Settings in `Preferences` (NVS) with defaults and hard limits; saves are delayed so repeated changes write once |
+| `src/control.*` | Runs the rules below once a second, saves the modes, and tracks alerts |
+| `src/outputs.*` | The only code that switches pins. Combines automatic control with manual tests, and enforces the setup lock |
 | `src/sensors.*` | Bus scan (bus pins come from a list: GPIO 4 and 15), ROM-to-role mapping, validation, freshness |
-| `src/heaters.*` | Per-zone state machine, follow mode, drain limit, and safety |
-| `src/fans.*` | Fan staging from box air, with battery backup |
-| `src/alarm.*` | Alerts, buzzer patterns, silencing and clearing |
-| `src/datalog.*` | Temperature log and event log |
 | `src/shunt.*` | Reads the Junctek KG-F over RS-485 |
-| `src/power.*` | Energy estimate, history, totals |
-| `src/net.*` | WiFi state machine, setup access point, mDNS, OTA, NTP |
-| `src/web.*` | UI files and the API |
-| `src/display.*` | OLED pages |
+| `src/config.*` | Settings in `Preferences` (NVS) |
+| `src/energy.*` | Energy estimate, history, totals |
+| `src/templog.*`, `src/events.*` | Temperature log and event log |
+| `src/net.*`, `src/wall_clock.*` | WiFi, setup access point, mDNS; the clock |
+| `src/web.*`, `src/api.*` | UI files and updates; the API |
+| `src/display.*`, `src/button.*`, `src/console.*` | OLED pages, BOOT button, serial commands |
+| `src/lock.h` | One lock shared by the main loop and the web server |
+| `lib/core/` | The rules themselves, with no hardware code, so they're tested on a PC with `pio test -e native`: settings limits, heating, fans, alerts, drain limit, WiFi states, probe filter |
+| `src/diag.*` | Measures how hard the controller is working |
+| `scripts/` | Build steps: compresses `data/` and marks its links so browsers keep the files until an update; passes the OTA password |
 | `data/` | Plain HTML/CSS/JS, dark theme, charts drawn as SVG (no chart library) |
 
 Startup and display behavior:
@@ -404,40 +448,53 @@ Startup and display behavior:
 
 | Page | Contents |
 | --- | --- |
-| Dashboard | Battery bank: state of charge, voltage, and current in or out. Per-box cards with each zone's battery temperatures, plate temperature and target, heating state, and follow mode; box air; fans; power now; heater Ah used in the last 24 h against the limit; active alerts with Silence and Clear buttons. |
-| Temperatures | Graphs per zone (24 h / 7 d / 14 d) with heater on-times shaded; CSV download. |
-| Power | Live W/A by category; stacked graph (24 h / 7 d / 30 d / 1 y); totals for today, yesterday, 7 days, 30 days, and since reset (Ah and Wh); per-zone table. |
-| Setup | Every adjustable setting, with its default and allowed range (see [Settings](#settings)), grouped as heating, fans, probe checks, drain limit, alarms, and power estimate. |
+| Home | Everything on one phone screen: mode; battery charge and remaining Ah; heater Ah used in the last 24 h; fans; every zone's battery and plate temperatures and state; box air; and a graph. The graph shows the colder battery in each zone, or one zone in full when you tap it. |
+| Temperatures | Graphs per zone (30 min to 14 d) with heater on-times shaded; CSV download. |
+| Battery | From the shunt: charge, remaining Ah, voltage, current, power, estimated time left, and graphs of charge, voltage, and current. |
+| Power | Live W/A by category; stacked graph (6 h to 1 y); totals for today, yesterday, 7 days, 30 days, and since reset (Ah and Wh); per-zone table. |
+| Settings | Every adjustable setting, with its default and allowed range (see [Settings](#settings)), grouped as heating, drain limit, fans, alarms, probe checks, power estimate, and testing. Zone names and whether each zone is used are here too, so a zone can't be turned off by accident from Home. |
 | Events | The event log. |
-| Sensors | Every probe found on each bus: address, raw reading, smoothed reading, age, and error counts. Assign each one a role and zone. Pinch a probe to see which reading rises. Probes that aren't assigned, and assigned ones that are missing, are highlighted. |
+| Probes | Every probe found on each bus: address, raw reading, smoothed reading, age, and error counts. Assign each one a role and zone. Hold a probe in your hand and the one warming fastest is marked. Probes that aren't assigned, and assigned ones that are missing, are highlighted. |
 | Test | Switch any output by hand (see [Manual output test](#manual-output-test)), next to live raw readings and the shunt's last reply. |
-| WiFi / System | Trailer network, WiFi mode, controller network name and password, firmware upload, settings backup and restore, reboot, reset totals, factory reset. |
+| System | Trailer network, WiFi mode, controller network name and password, firmware upload, settings backup and restore, reboot, factory reset, and diagnostics. |
 
 ## API
 
-Every call is refused until the controller network's password is set (see [First-time setup](#first-time-setup)). After that there's no login in v1, because it runs on the trailer's network or the controller's own password-protected one. Token auth for write endpoints is planned later (see the deferred list).
+Every call is refused until the controller network's password is set (see [First-time setup](#first-time-setup)). After that there's no login in v1, because it runs on the trailer's network or the controller's own password-protected one. Every `POST` and `PUT` must be `application/json`, which stops other websites open in your browser from sending commands. Token auth for write endpoints is planned later (see the deferred list).
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/status` | Temperatures, states, alerts, fans, mode, uptime, WiFi |
-| GET / PUT | `/api/config` | Settings, with defaults and allowed ranges. Out-of-range values are rejected. |
-| GET | `/api/sensors` | Bus scan, ROM addresses, roles, raw and smoothed readings, freshness, and error counts |
-| PUT | `/api/sensors/{rom}` | Assign a role and zone |
+| GET | `/api/status` | Temperatures, states, alerts, outputs, mode, uptime, WiFi |
+| GET | `/api/config` | Settings, with defaults and allowed ranges |
+| PUT | `/api/config` | `{"settings": {"heatOn": 41}, "zoneNames": [...4]}`, either part optional. If any value is refused, nothing changes. |
+| GET | `/api/diagnostics` | Memory, how busy the main loop is, how long answers take, and WiFi drops |
+| GET | `/api/sensors` | Every probe: ROM address, role, raw and smoothed readings, age, and error counts |
+| PUT | `/api/sensors/{rom}` | `{"role": "p1"}`: assign a place (`p1`–`p4`, `b1`–`b8`, `airA`, `airB`) |
+| POST | `/api/sensors/scan` | Look for probes again |
 | GET | `/api/backup` | Download the settings backup |
-| POST | `/api/restore` | Check or apply a settings backup |
-| POST | `/api/mode` | Global mode |
-| POST | `/api/zones/{n}/mode` | `auto` / `off` |
+| POST | `/api/restore` | `{"backup": {...}, "apply": false}`: check (`false`) or apply (`true`) a backup |
+| POST | `/api/mode` | `{"mode": "auto"}`, `heat-off`, or `all-off` |
+| POST | `/api/zones/{n}/mode` | `{"mode": "auto"}` or `off` |
 | GET | `/api/alerts` | Alerts, with level, reason, start time, and whether each is active and silenced |
 | POST | `/api/alerts/{id}/silence` | Silence one alert |
 | POST | `/api/alerts/{id}/clear` | Clear one alert |
-| GET | `/api/temps/history?range=24h\|7d\|14d` | Temperature log (`&format=csv` to download) |
-| GET | `/api/events` | Event log |
+| POST | `/api/alerts/silence` | Silence every active alert |
+| GET | `/api/temps/history?range=30m\|1h\|3h\|6h\|12h\|24h\|48h\|7d\|14d` | Temperature log as CSV, thinned for graphs (`&format=csv` downloads every record) |
+| GET | `/api/events` | Event log, as tab-separated text: time (0 if the clock wasn't set), uptime, event |
 | GET | `/api/power` | Live power and totals |
-| GET | `/api/power/history?range=24h\|7d\|30d\|1y` | History series |
+| POST | `/api/power/reset` | Start the "since reset" totals over |
+| GET | `/api/power/history?range=6h\|12h\|24h\|48h\|7d\|30d\|1y` | Use per hour or per day, as CSV |
 | GET | `/api/battery` | Shunt readings: state of charge, voltage, current, remaining Ah, and how old they are |
-| POST | `/api/outputs/{name}/test` | Run or stop a manual test (`{"on": true, "seconds": 60}`) |
+| POST | `/api/outputs/{name}/test` | `{"on": true, "seconds": 60, "maxPlateF": 90}`: run or stop a manual test |
+| POST | `/api/outputs/stop` | Stop every test |
+| GET / POST | `/api/setup` | Whether setup is needed; set the first password. The only API calls allowed before setup. |
+| GET / PUT | `/api/wifi` | WiFi state. Change one thing per call: `network` + `password`, `ownName` + `ownPassword`, `apOnly`, or `forget` |
+| POST / GET | `/api/wifi/scan`, `/api/wifi/networks` | Look for networks, then read what was found |
 | POST | `/api/time` | Browser time sync |
-| GET | `/metrics` | Prometheus text: temperatures, states, shunt readings, sensor error counts, and lifetime `*_amp_hours_total` / `*_watt_hours_total` counters |
+| POST | `/api/update?part=firmware\|ui` | Upload `firmware.bin` or `littlefs.bin`, as a form with the header `X-Battery-Heater: 1` |
+| POST | `/api/restart` | Restart |
+| POST | `/api/factory-reset` | `{"confirm": "ERASE"}` |
+| GET | `/metrics` | Prometheus text: temperatures, states, shunt readings, sensor error counts, and lifetime energy counters |
 
 Zabbix can poll `/api/status` with an HTTP agent item and JSONPath preprocessing.
 
@@ -587,7 +644,6 @@ This repo only provides the endpoints. The watchdog itself lives in the Pi proje
 ## Open items
 
 - Confirm the Weize BMS charge cutoff temperature.
-- Fan rated current (from the label).
 - The Junctek's Link port is free; its display has its own port. Confirm with a meter whether the two ports share the same A and B wires inside the module.
 - Check the chargers' and inverters' manuals for the air temperature where they start cutting output, and keep `fan2On` below the lowest one.
 - Confirm the switches on the plates are the 50 °C ones, are normally closed, and are rated for at least 5 A.

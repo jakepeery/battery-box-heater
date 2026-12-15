@@ -18,6 +18,7 @@ bool fresh(uint32_t now);
 const ShuntLive& live();
 // Percent, or NAN when it isn't known.
 float stateOfCharge(uint32_t now);
+float capacity();  // Ah as set in the shunt, or NAN until it has been read
 void printStatus(uint32_t now);
 
 }  // namespace shunt

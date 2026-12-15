@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Set up the battery heater</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main style="margin: 0 auto; max-width: 520px">
+    <form id="form" class="card">
+      <h1>Set up the battery heater</h1>
+      <p class="dim">Choose a password for the heater's own WiFi. Until you do, nothing can be controlled and everything stays off.</p>
+      <label class="field">Network name
+        <input id="name" maxlength="32" required autocomplete="off" autocapitalize="none" spellcheck="false">
+      </label>
+      <label class="field">New password
+        <input id="password" type="password" minlength="8" maxlength="63" required autocomplete="new-password">
+        <span class="dim small">8 to 63 characters. Letters, numbers, and symbols.</span>
+      </label>
+      <label class="row"><input id="show" type="checkbox"> Show the password</label>
+      <p id="problem" class="bad" role="alert"></p>
+      <button id="save" class="primary">Save the password</button>
+    </form>
+    <section id="done" class="card" hidden>
+      <h1>Password saved</h1>
+      <p>The heater's WiFi is restarting, so your phone will disconnect.</p>
+      <ol>
+        <li>Join <strong id="newName"></strong> again, using your new password.</li>
+        <li>Open <a href="http://192.168.4.1">http://192.168.4.1</a></li>
+      </ol>
+      <p class="dim">If your phone won't rejoin, tell it to forget the network first. It may still be trying the old one, which had no password.</p>
+    </section>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    fetch("/api/setup").then((r) => r.json()).then((s) => { $("name").value = s.name; }).catch(() => {});
+    $("show").onchange = () => { $("password").type = $("show").checked ? "text" : "password"; };
+    $("form").onsubmit = async (event) => {
+      event.preventDefault();
+      $("save").disabled = true;
+      $("problem").textContent = "";
+      try {
+        const reply = await fetch("/api/setup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: $("name").value, password: $("password").value }),
+        });
+        if (!reply.ok) throw new Error((await reply.json()).error);
+        $("newName").textContent = $("name").value;
+        $("form").hidden = true;
+        $("done").hidden = false;
+      } catch (e) {
+        $("problem").textContent = e instanceof TypeError ? "Can't reach the heater. Check that you're still on its WiFi, then try again." : e.message;
+        $("save").disabled = false;
+      }
+    };
+  </script>
+</body>
+</html>

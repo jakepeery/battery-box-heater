@@ -179,7 +179,7 @@ One bus per box, on the board's two existing sensor connectors. Box A stays on G
 - **Short probe leads.** Cut each probe's lead so it just reaches the junction. Aim for 0.5–1 m, and keep the total cable on each bus under about 10 m.
 - **Don't extend probe leads past 1 m.** If a probe is far from the junction, move the junction or add a second junction on the same box cable instead.
 - **Good joints.** Solder and heat-shrink, or lever connectors in a small junction box. Twist-and-tape joints corrode and cause intermittent faults.
-- **If errors show up** (rising error counts on the Sensors page): add a second 4.7k from DQ to VDD inside that box's junction box. In parallel with the first it makes about 2.35k, which drives a longer bus better.
+- **If errors show up** (rising error counts on the Probes page): add a second 4.7k from DQ to VDD inside that box's junction box. In parallel with the first it makes about 2.35k, which drives a longer bus better.
 
 ### Steel probe wire colors
 

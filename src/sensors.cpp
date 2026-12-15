@@ -229,6 +229,13 @@ bool assign(uint8_t index, uint8_t role) {
   return ok;
 }
 
+bool assignRom(const uint8_t rom[8], uint8_t role) {
+  if (role >= ROLE_COUNT) return false;
+  Probe* p = findByRom(rom);
+  if (!p) p = addProbe(rom, expectedBus(role));
+  return p && assign(p - probes, role);
+}
+
 const char* roleName(uint8_t role) { return role < ROLE_COUNT ? ROLE_NAMES[role] : "-"; }
 
 uint8_t roleFromName(const char* name) {
@@ -240,6 +247,16 @@ uint8_t roleFromName(const char* name) {
 
 void romToText(const uint8_t rom[8], char out[17]) {
   for (uint8_t i = 0; i < 8; i++) snprintf(out + i * 2, 3, "%02X", rom[i]);
+}
+
+bool romFromText(const char* text, uint8_t rom[8]) {
+  if (!text || strlen(text) != 16) return false;
+  for (uint8_t i = 0; i < 8; i++) {
+    const char pair[3] = {text[i * 2], text[i * 2 + 1], '\0'};
+    if (!isxdigit(pair[0]) || !isxdigit(pair[1])) return false;
+    rom[i] = strtoul(pair, nullptr, 16);
+  }
+  return rom[0] == DS18B20_FAMILY && OneWire::crc8(rom, 7) == rom[7];
 }
 
 void fillZoneTemps(ZoneTemps zones[ZONE_COUNT], uint32_t now) {

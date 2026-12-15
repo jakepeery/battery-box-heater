@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0e0f11">
+  <title>Battery heater</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="frame">
+    <nav id="nav" aria-label="Pages"></nav>
+    <main>
+      <div class="stack">
+        <div id="notices" class="stack" aria-live="polite"></div>
+        <div id="page" class="stack"></div>
+      </div>
+    </main>
+  </div>
+  <div id="bar" class="stack"></div>
+  <div id="toast" role="status" hidden></div>
+  <dialog id="dialog"></dialog>
+  <script src="lib.js"></script>
+  <script src="charts.js"></script>
+  <script src="pages.js"></script>
+  <script src="setup-pages.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

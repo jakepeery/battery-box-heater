@@ -3,7 +3,7 @@
 > **Rebuild in progress (`Redux-heater-only` branch):** 4 heated zones (one aluminum plate with 2 batteries each) plus bench fans, with a web UI and an API.
 > - Design: [docs/DESIGN.md](docs/DESIGN.md)
 > - Wiring: [docs/WIRING.md](docs/WIRING.md)
-> - Testing the wiring with the bring-up firmware: [docs/BRINGUP.md](docs/BRINGUP.md)
+> - Loading the firmware, first-time setup, and testing the wiring: [docs/BRINGUP.md](docs/BRINGUP.md)
 >
 > Everything below this note describes the original 4-heater firmware (`battery_heater.ino`).
 
