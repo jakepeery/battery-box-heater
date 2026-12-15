@@ -1,4 +1,12 @@
 # battery-box-heater
+
+> **Rebuild in progress (`Redux-heater-only` branch):** 4 heated zones (one aluminum plate with 2 batteries each) plus bench fans, with a web UI and an API.
+> - Design: [docs/DESIGN.md](docs/DESIGN.md)
+> - Wiring: [docs/WIRING.md](docs/WIRING.md)
+> - Testing the wiring with the bring-up firmware: [docs/BRINGUP.md](docs/BRINGUP.md)
+>
+> Everything below this note describes the original 4-heater firmware (`battery_heater.ino`).
+
 Controls 4 individual battery heaters in the same heating box, each with their own temp sensor.  Setup to limit the max temp of the heaters themselves to not over-heat and melt the plastic.  Also controls up to two cooling fans and two relay outputs to turn off the solar panels and the charge controler input.
 
 Project uses an ESP32

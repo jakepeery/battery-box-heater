@@ -1,0 +1,596 @@
+# Battery bench temperature controller: design
+
+Status: hardware bring-up in progress. The bring-up firmware is written; automatic control, WiFi, and the web UI are not. Branch `Redux-heater-only`. Wiring is in [WIRING.md](WIRING.md).
+
+This controller keeps the trailer's two battery boxes in a safe temperature range. It heats the batteries in pairs, one pair per aluminum plate, and runs the bench cooling fans. It also estimates how much energy the heating system itself uses.
+
+**Out of scope:**
+- Charge-source switching (the solar and charger relays from the original version) moves to separate hardware.
+- Building a battery shunt belongs to a future project. This controller only reads the existing Junctek one.
+
+## Goals
+
+- 4 heated zones, one per aluminum plate, each holding 2 batteries. Each zone has 2 pads on 1 switched output, a plate sensor, and a sensor on each battery.
+- One pair of cooling fans for the whole bench.
+- Fail safe: an output never runs on a missing, invalid, or stale input. A zone with a failed probe falls back to another good sensor or follows its neighbor zone, and turns off if neither is possible.
+- Keep heating off grid through a single probe failure, and report it.
+- Limit how much of the battery bank the heaters can use.
+- Nearly every setting can be changed from the web UI without a recompile.
+- Temperature logging, so the estimated defaults can be replaced with measured ones.
+- Energy estimate for the heating system, with history and totals.
+- Battery level, voltage, and current from the existing Junctek shunt, shown over WiFi instead of short-range Bluetooth.
+- An audible alarm (buzzer) for problems that put the batteries at risk.
+- A web UI for setup and monitoring, over the trailer's WiFi or the controller's own network.
+- Settings backup and restore, so a spare controller can take over quickly.
+- A JSON API for external monitoring and control.
+- A Prometheus endpoint, for the future Raspberry Pi with Grafana and/or Zabbix (separate repo).
+- Reuse the existing controller board and wiring where possible.
+
+## System facts
+
+| Item | Detail |
+| --- | --- |
+| Layout | Two boxes side by side on one bench: box A (batteries 1–4) and box B (batteries 5–8). One controller mounted between them. |
+| Zones | Each box has 2 plates, each holding 2 batteries: zone 1 = batteries 1–2, zone 2 = 3–4 (box A); zone 3 = 5–6, zone 4 = 7–8 (box B). Heating one battery on a shared plate isn't practical, so a zone heats both. |
+| Batteries | 8 × Weize 12 V 100 Ah LiFePO4, in parallel. The BMS blocks charging at low temperature (check the exact cutoff in the manual). Each BMS acts on its own, so one cold battery stops charging while the rest continue. |
+| Stack | From the top down: 2 batteries, a 12" × 12" × 1/4" aluminum plate (heat spreader), 2 heater pads stuck to the plate's underside (one under each battery), 1" pink XPS foam board in the bottom of the box. The plate's edges rest on a wood ledge around the box. The pads, plate probe, and thermal switches are all fixed to the plate's underside. 1/4" neoprene around the batteries holds them in place and insulates their sides. The plate spreads the heat across both battery bottoms and adds thermal mass, so temperatures change slowly. |
+| Heater pads | 8 × Liliful 12 V 25 W silicone, 80 × 100 mm, 2 per zone wired in parallel. About 5.8 Ω each, so a zone draws about 4.4–5 A and makes about 57 W at 12.8 V or 72 W at 14.4 V. All 4 zones draw about 18–20 A. |
+| Thermal switches | KSD301 normally-closed 50 °C switches, one per pad (8 total), screwed to the plate beside the pad and in series with it. They protect the batteries if a MOSFET fails shorted or the firmware fails, and close again on their own once the plate cools. See [Decision: thermal switches](#decision-thermal-switches). |
+| Switching | XY-MOS modules (2 × AOD4184 in parallel, switching the negative side, 100k gate pull-down, so they stay off during boot), one per zone. The seller lists a 3.3–20 V trigger and 15 A continuous; a zone draws about 5 A. The MOSFETs themselves are specified at 4.5 V, so confirm one module with the voltage check in [WIRING.md §3](WIRING.md#3-heater-zone-4). The same module switches the fans. |
+| Fans | 2 × 2-wire 12 V computer fans for the whole bench, on/off only. With no tach wire, the firmware can't detect a fan failure directly. The stand-alone temperature relay that runs them today is removed. These are separate from the trailer's roof vent fans. |
+| Summer heat | The heat in the bench comes mostly from the solar MPPT chargers, the inverters, and the 100 A battery charger, not the batteries. A mini split usually keeps the trailer at or below about 78 °F, so the fans have cool air to work with. |
+| Controller | ESP32 DevKit V1 (WROOM-32). A mini buck converter takes 12 V down to 5 V for VIN. |
+| Display | 0.96" SSD1306 128×64 OLED, I2C address 0x3C. |
+| Buzzer | 12 V active piezo buzzer (about 85–95 dB, about 20 mA), switched by the existing output on GPIO 13 (the old solar relay output). |
+| Sensors | DS18B20 waterproof steel probes (6 mm × 30 mm, 3-wire lead), one part type for every role: the 4 on hand plus about 12 more. |
+| Battery monitor | Junctek KG-F shunt for state of charge, read over RS-485 (see [Battery shunt](#battery-shunt-junctek-kg-f)). Two display-only shunts measure incoming and outgoing current separately. |
+| Power connection | Positive feeds come from the trailer's 12 VDC fuse box. Every negative returns to the Loads negative bus bar, so the state-of-charge and outgoing shunts both count this system. Details in [WIRING.md §1](WIRING.md#1-power-distribution). |
+
+## Sensor layout
+
+14 sensors on two 1-wire buses, one per box, using the controller board's two existing sensor connectors. Box A stays on the 4-sensor connector (GPIO 4). Box B's single-sensor connector moves to its own pin, GPIO 15. See [Decision: sensor buses](#decision-sensor-buses). Sensors are identified by ROM address and assigned to a role in setup, never by the order the bus finds them.
+
+| Role | Per box | Placement |
+| --- | --- | --- |
+| Plate | 2 (one per zone) | Probe on the plate's underside, midway between the two pads, on a thermal pad and held with Kapton tape. It reads the plate the batteries sit on. |
+| Battery | 4 (one per battery) | Probe flat against the case side wall at mid-height, away from the terminals and well above the plate, so it reads the cells rather than the plate. The 1/4" neoprene holds it against the case and cuts it off from the air; that matters more than tight contact. On each plate, one probe goes on the left battery's left side and the other on the right battery's right side. These outer sides are the coolest, so heating decisions lean toward keeping the batteries warm enough. |
+| Box air | 1 | Probe in free air, high up and on the side nearest the chargers and inverters, not touching a battery, a wall, or the equipment. This probe runs the fans, so it needs to feel the equipment's heat. |
+
+| Bus | Board connector | GPIO | Serves |
+| --- | --- | --- | --- |
+| A | Existing 4-sensor connector | 4 | Box A: 7 sensors |
+| B | Existing single-sensor connector, moved off GPIO 4 | 15 | Box B: 7 sensors |
+
+- Wire each sensor with 3 wires (powered mode), not parasite power.
+- Bus A keeps the board's existing 4.7k pull-up. Bus B gets its own 4.7k from DQ to 3V3.
+- Buy DS18B20s from a reputable seller; counterfeits are common.
+
+## Pin map
+
+Every pin is used as the original board is wired, except the single-sensor connector, which moves from GPIO 4 to GPIO 15. The buzzer takes over the old solar relay output.
+
+| GPIO | Use |
+| --- | --- |
+| 27, 26, 25, 33 | Zones 1–4 (zones 1–2 box A, zones 3–4 box B). Existing heater outputs. |
+| 19, 18 | Fan 1, fan 2. Existing fan outputs. |
+| 13 | Buzzer. Existing output (was the solar relay). |
+| 23 | Spare output (was the charger relay). |
+| 4 | 1-wire bus A (box A), the existing 4-sensor connector. |
+| 15 | 1-wire bus B (box B), the existing single-sensor connector moved here, plus a 4.7k pull-up. A startup-setting pin, but safe for this use (see [Decision: sensor buses](#decision-sensor-buses)). |
+| 21 / 22 | OLED SDA / SCL. Existing. |
+| 16 / 17 | Battery shunt RS-485 receive / transmit, through an isolated adapter. New wires. |
+| 32 | Free, available as an output (no connector on the board) |
+| 34, 35, 36, 39 | Free, input only, reserved |
+
+## Control
+
+All temperatures are stored in °C and shown in °F by default. Every threshold below is a setting with the default shown, and can be changed on the Setup page (see [Settings](#settings)). The defaults are estimates until the zones are characterized.
+
+### Heater zone (×4, each runs on its own)
+
+The colder of the zone's two batteries decides whether heat is needed. The plate sensor holds the plate at a target. The target starts low and steps up only if the batteries aren't warming.
+
+1. **Idle.** Pads off. Go to step 2 when the colder battery is below `heatOn` (40 °F).
+2. **Heating.**
+   - The plate target starts at `plateStart` (75 °F).
+   - **Holding the plate at target:** pads on below the target, off at target + `plateBand` (2 °F), using fresh, smoothed readings (updated about every 2 s).
+   - **Stepping up:** every `stepInterval` (15 min) that the colder battery is still below `heatOff`, raise the plate target by `plateStep` (5 °F), up to `plateCap` (105 °F).
+3. **Done.** Once the colder battery reaches `heatOff` (50 °F), turn the pads off, reset the target to `plateStart`, and go back to Idle.
+
+- **Warm battery stop:** the zone turns off if either battery is above `battStop` (70 °F), whatever the other one reads.
+- **Maximum run time:** after `maxRun` (12 h) in Heating without reaching `heatOff`, the zone rests for `maxRest` (30 min), raises a warning, then tries again. Two pads warm two batteries only about 4–5 °F per hour before losses, so a long run from a deep chill is normal.
+- **Failed or loose probe:** see [Probe failures and follow mode](#probe-failures-and-follow-mode).
+- The on/off cycling around the plate target acts as slow PWM. The plate's thermal mass smooths it out, so a fixed time-proportioned window isn't expected to be needed.
+
+### Probe failures and follow mode
+
+Off grid, one bad probe shouldn't stop the heat. Zones in the same box are neighbors: zones 1 and 2 (box A), and zones 3 and 4 (box B). A zone that can't trust its own sensors follows its neighbor.
+
+| Problem | How it's detected | What the zone does |
+| --- | --- | --- |
+| One battery probe stale | [Sensor reading rules](#sensor-reading-rules) | Runs on the other battery probe on the same plate. Returns to normal when the probe recovers. |
+| Loose battery probe | The plate's two batteries differ by more than `probeDiff` (10 °F) for `probeDiffTime` (30 min). The alert names the probe reading closer to box air as the likely one. | Follows the neighbor until the alert is cleared. |
+| Both battery probes stale | Sensor reading rules | Follows the neighbor until a probe recovers. |
+| Plate probe stale | Sensor reading rules | Follows the neighbor until the probe recovers. |
+| Zone not heating (often a loose plate probe) | The plate rises less than `riseMin` (3 °F) in the first `riseWindow` (15 min) of a heating run | Follows the neighbor until the alert is cleared. |
+
+**Following** depends on what still works:
+
+- **Own plate probe good:** the zone heats when the neighbor is heating, to the neighbor's plate target. Its own plate probe still controls and limits its pads.
+- **Own plate probe bad:** the zone's pads switch on and off with the neighbor's pads. This is allowed only while at least one of its own battery probes is fresh and below `battStop`. The 50 °C thermal switches are the only limit on that plate's temperature, so they must be fitted. This is a deliberate exception to the usual rule of turning off when a required sensor is lost (decided 2026-12-14): the plate probe can't easily be reached off grid.
+
+A zone can follow only a neighbor that is running normally on its own sensors. Otherwise it turns off. Following always raises a warning and shows on the dashboard.
+
+- The rise check covers only the start of a run. Later, the batteries soak up the heat and a healthy plate rises slowly.
+- If both of a plate's battery probes come loose together, they agree with each other and this check misses it. `plateCap`, `maxRun`, and the drain limit still bound the heat.
+- A cut sensor cable takes out both zones in a box, so neither has a neighbor to follow and that box stops heating.
+
+### Battery drain limit
+
+- **Amp-hours:** all heaters stop once they've used `ahLimit` (150 Ah) in the last 24 hours, based on the [power estimate](#power-estimate). They resume when the rolling total drops below 90% of the limit, or as soon as the limit is raised. The rolling total survives a reboot.
+- **Low voltage:** all heaters stop below `lowVolts` (12.4 V) and resume above `lowVoltsOk` (13.0 V). The voltage comes from the [battery shunt](#battery-shunt-junctek-kg-f).
+- **Low charge:** all heaters stop when the shunt's state of charge drops below `minSoc` (30%) and resume 5% above it.
+- **If the shunt stops answering,** the voltage and charge limits are skipped and the amp-hour limit still applies. Heating continues.
+- **All three** raise a warning. Batteries left below freezing can't charge until they warm up, so set the limit with that in mind.
+
+### Sensor reading rules
+
+One bad read never turns a heater off by itself. A bad read is thrown away, and control keeps using the last good value until that value goes stale. Turning a zone off (safety) is kept separate from reporting a sensor fault (diagnostics), and each has its own threshold.
+
+| Step | Rule |
+| --- | --- |
+| Read | All sensors on the bus convert together, then each is read, about every 2 s. |
+| Reject | Throw away a read that is NaN, −127 °C (disconnected), fails its CRC, or is outside −40 to 185 °F. Also throw away 85 °C (185 °F), the value a DS18B20 reports right after a power glitch, unless the last good value was close to it. Retry a rejected read once right away. |
+| Spike check | A read that jumps more than `spikeLimit` from the last good value (10 °F for battery and air sensors, 20 °F for plate sensors) is held, not used. It's accepted if the next read agrees with it, so a real fast change gets through a few seconds late. |
+| Smooth | Control uses the average of the last 3 accepted reads. |
+| Fresh | A value stays fresh for `staleAfter` after its last accepted read: 30 s for battery and air sensors, 15 s for plate sensors. Batteries change slowly. A plate changes faster, but the thermal switches are the backstop. |
+| Stale | A stale value is never used for control. The zone falls back as described in [Probe failures and follow mode](#probe-failures-and-follow-mode), and turns off if there's no valid fallback. |
+| Fault | A sensor stale for 2 minutes is reported as a sensor fault and sounds the warning alarm. A short dropout only shows as stale. |
+| Recover | After going stale, a sensor needs 3 accepted reads in a row before control uses it again. The alert stays listed until you clear it. |
+| Stuck | A sensor whose reading hasn't changed at all in 6 hours is reported as a warning. A real DS18B20 reading jitters by about 0.1 °F. |
+| Count | Each sensor keeps counts of rejected reads, spikes, and stale events since boot, shown on the Sensors page, in `/api/sensors`, and in `/metrics`. A flaky probe or splice shows up as a rising count well before it causes a fault. |
+
+### Heater safety (per zone)
+
+| Condition | Action |
+| --- | --- |
+| A required sensor is missing or stale and the zone can't fall back or follow its neighbor | Zone off. Resumes when its sensors recover or the neighbor can be followed. |
+| Either battery above `battStop` (70 °F) | Zone off. Resumes through the normal `heatOn` check. |
+| Plate above `plateMax` (115 °F). The batteries sit directly on the plate, so this stays close to the LiFePO4 charging limit (113 °F). | Zone off. Resumes when the plate drops below the current target. |
+| Plate rises more than `offRise` (5 °F) in `offWindow` (15 min) while the zone is off, starting 10 min after it switched off | Urgent "heater stuck on" alarm. The firmware can't turn off a shorted MOSFET, so pull that box's heater fuse (F1A or F1B). |
+| `maxRun` reached, or a drain limit reached | Zone rests, or all heaters stop |
+| Firmware update starts | All heaters off until the update finishes and the controller restarts |
+
+- The thermal switches are the backstop against a MOSFET that fails shorted, because the firmware can't switch that zone off.
+- **Limit:** with one plate sensor per zone, a single failed pad (or one tripped thermal switch) isn't detected directly. The zone still heats on the other pad, just more slowly, and the "heating not keeping up" warning catches it if one pad isn't enough. Check each pad's resistance at commissioning and whenever the warning appears.
+
+### Fans (one pair for the whole bench)
+
+The fans cool the chargers and inverters, so box air runs them. Battery temperatures are for reference, plus the backups below. The batteries warm up far too slowly to be a useful trigger.
+
+- **Trigger:** the hotter of the two box air probes. If one fails, the other is used.
+- **Staging:** fan 1 turns on above `fan1On` (88 °F). Fan 2 joins above `fan2On` (95 °F). Both turn off below `fanOff` (84 °F), which is set above the trailer's usual 78 °F so the fans can actually reach it.
+- **Minimum run:** each fan stays on at least `fanMinRun` (2 min) once started.
+- **Battery backup:** both fans run if any battery is above `battFan` (100 °F), whatever the air reads.
+- **Both air probes failed:** both fans run while any battery is above `fanNoAir` (80 °F). That keeps cooling on in summer and off in winter. The sensor fault alert sounds as usual.
+- **No valid sensors at all:** fans hold their last state if it was on; otherwise they stay off.
+- **Hot trailer:** if the mini split is off and the trailer is above `fanOff`, the fans may run continuously. That's harmless but uses some power.
+
+### Alarms (buzzer)
+
+The firmware sounds the buzzer for conditions that put the batteries at risk. Several checks look for an expected effect (for example, a plate warming once its pads are on), so they also catch failures no sensor reports directly.
+
+| Level | Condition (defaults) | Sound |
+| --- | --- | --- |
+| Urgent | Any battery above `battHigh` (113 °F, the LiFePO4 charging limit) | Fast beeping, continuous |
+| Urgent | A plate above `plateMax` | Fast beeping, continuous |
+| Urgent | Heater stuck on: a plate warms while its zone is off | Fast beeping, continuous |
+| Urgent | Whole bus lost: no sensor on a bus has an accepted read for 2 min (shorted or cut cable, failed pull-up). All heating in that box has stopped. | Fast beeping, continuous |
+| Urgent | Cooling not keeping up: box air above `airHigh` (110 °F) after both fans have run for `airHighTime` (10 min) (failed fan, blocked airflow, or too much heat; covers having no fan tach) | Fast beeping, continuous |
+| Warning | Sensor fault, loose battery probe, "zone not heating", or a zone following its neighbor | One chirp every 5 min |
+| Warning | Maximum run time or a drain limit reached | One chirp every 5 min |
+| Warning | Heating not keeping up: a battery below `battLow` (35 °F) for 1 h while its zone is heating | One chirp every 5 min |
+
+- **One alert per problem:** an alert is one condition on one zone, probe, or bus, such as "loose probe, battery 3".
+- **Silence:** silencing applies to that one alert, urgent or not, and has no time limit. It survives a reboot. Every other alert still sounds.
+  - From the UI or API: silence one alert.
+  - The ESP32's BOOT button (GPIO 0, read after boot) silences every alert active at that moment with a short press; no extra hardware. A long hold starts a [factory reset](#factory-reset).
+- **Clearing is manual:** an alert stays listed, silenced or not, until you clear it. The buzzer stops by itself if the condition goes away. If the condition is still there when you clear the alert, it comes back as a new alert and sounds again.
+- **Silencing never changes control.** Every safety action still happens.
+- **No alarm** for WiFi loss or anything else that doesn't affect the batteries.
+- **Visible too:** every alert, its reason, and whether it's silenced show on the OLED, in the UI, and in `/api/status`.
+- **Boot chirp:** the firmware gives one short chirp at every startup, so a reboot is audible. The planned restart during a WiFi outage is silent.
+
+**Limit:** if the controller loses power or its buzzer fails, nothing sounds. A hang is handled by the 30 s watchdog, which reboots the controller (the boot chirp gives an audible sign it happened). A dead controller is covered by an external watchdog: see [External watchdog](#external-watchdog-required-before-relying-on-the-heater).
+
+### Manual output test
+
+The Test page and the API can switch any output on or off by hand: each zone, each fan, the buzzer, and the spare output.
+
+- **Timed:** each test ends after `testTime` (5 min), or sooner if stopped. The output then returns to automatic control.
+- **Works in any mode,** including `heat-off` and `all-off`, so outputs can be checked in summer.
+- **Safety still applies:** a zone won't start, or stops, if its plate probe is missing or stale, the plate is above `plateMax`, or a battery is above `battHigh`. A zone that has lost its plate probe can't be tested this way.
+- **Visible:** a banner shows on every page while a test is running, and the event log records it.
+
+### Modes
+
+| Mode | Values |
+| --- | --- |
+| Global | `auto`, `heat-off` (summer: fans still run), `all-off` |
+| Per zone | `auto`, `off` |
+
+Modes are saved and survive a reboot.
+
+## Power estimate
+
+The controller knows when every load is on, so energy is estimated as on-time × the load's current, summed per load.
+
+| Load | Current used | Source |
+| --- | --- | --- |
+| Zone *n* | V ÷ R<sub>n</sub> while on | R<sub>n</sub> = measured cold resistance of the zone's two pads in parallel (setting; default 2.88 Ω). A measured current can be entered instead. |
+| Fan *n* | Rated current while on | Setting (from the fan label) |
+| Baseline | Constant | Setting, default 60 mA (ESP32 with WiFi, OLED, sensors, after the buck converter's losses ≈ 0.8 W ≈ 1.4 Ah/day). Check once with a meter. |
+
+- **Battery voltage:** the live reading from the battery shunt. If that's stale, the `busVolts` setting (default 13.2 V) is used, which keeps accuracy to about ±10%.
+- **The Junctek shunt is the real reading** of everything the bank supplies. This estimate shows the heating system's share of it, and the Power page shows both.
+
+### History
+
+| Data | Resolution | Retention | Where |
+| --- | --- | --- | --- |
+| Recent | 1 min | 24 h | RAM |
+| History | 1 h | 30 days | LittleFS, written hourly |
+| Daily totals | 1 day | 1 year | LittleFS, written hourly |
+| Lifetime Ah and Wh totals, per load and overall | — | Until reset | NVS, written hourly |
+
+A power loss costs at most the last hour.
+
+Breakdown categories: heaters (box A), heaters (box B), each zone, fans, baseline.
+
+### Temperature log
+
+One record a minute: all 14 temperatures, each zone's target, the state of every output, and the bank's voltage, current, and state of charge.
+
+- **Size:** about 48 bytes a record, or 69 KB a day. The last 14 days are kept (about 970 KB).
+- **Writes:** collected in RAM and written every 10 min to limit flash wear. A power loss costs at most 10 min.
+- **Use:** temperature graphs in the UI, and a CSV download for working out warm-up rates and tuning the defaults.
+
+### Event log
+
+The last 200 events, with times: alerts raised, silenced, and cleared; follow mode starting and ending; mode and setting changes; firmware updates; and every restart with its cause.
+
+### Clock
+
+Daily and weekly totals need the real date. The ESP32 gets it from:
+
+1. Internet time (NTP) when the WiFi has internet. The future Pi can also serve NTP.
+2. Otherwise, the browser sets it whenever the UI is opened.
+3. Until one of those happens, history is kept by uptime and marked "clock not set".
+
+No real-time clock module is needed. A DS3231 can be added later if gaps after power loss become a problem.
+
+## Settings
+
+Settings are stored with the ESP32 `Preferences` library (NVS) and edited on the Setup page or through `PUT /api/config`, with no recompile. Both use the same names and limits. Each has a default, a unit, and a short explanation on the page, plus a "reset to default" button. Changes apply immediately. `Preferences` limits names to 15 characters.
+
+**Adjustable:** every threshold and time in this document, modes, zone names and enables, sensor assignments, zone resistances, fan currents, `busVolts`, baseline current, units, and WiFi.
+
+**Fixed in firmware:** pin assignments, the watchdog time, and the hard limits below. The API has no login, so the firmware checks every change against these limits and rejects anything outside them, with a message saying why. An invalid stored value falls back to its default.
+
+| Setting | Default | Allowed |
+| --- | --- | --- |
+| `heatOn` | 40 °F | 34–55 °F |
+| `heatOff` | 50 °F | `heatOn` + 2 to 65 °F |
+| `battStop` | 70 °F | `heatOff` + 5 to 80 °F |
+| `plateStart` | 75 °F | 60–90 °F |
+| `plateCap` | 105 °F | `plateStart` to 108 °F |
+| `plateMax` | 115 °F | `plateCap` + 5 to 118 °F |
+| `battHigh` | 113 °F | 100–113 °F |
+| `maxRun` | 12 h | 1–48 h |
+| `maxRest` | 30 min | 10 min–4 h |
+| `ahLimit` | 150 Ah per 24 h | 10–500 Ah, or off |
+| `lowVolts` / `lowVoltsOk` | 12.4 / 13.0 V | 11.5–13.4 V, at least 0.3 V apart |
+| `minSoc` | 30% | 5–90%, or off |
+| `testTime` | 5 min | 10 s–30 min |
+| `probeDiff` / `probeDiffTime` | 10 °F / 30 min | 5–30 °F / 5 min–4 h |
+| `riseMin` / `riseWindow` | 3 °F / 15 min | 1–20 °F / 5–60 min |
+| `fan1On` / `fan2On` / `fanOff` | 88 / 95 / 84 °F | 80–110 °F, with `fanOff` at least 3 °F below `fan1On`, and `fan2On` at or above `fan1On` |
+| `fanMinRun` | 2 min | 0–30 min |
+| `airHigh` / `airHighTime` | 110 °F / 10 min | 100–130 °F / 2–60 min |
+| `battFan` | 100 °F | 85–110 °F |
+| `fanNoAir` | 80 °F | 70–100 °F |
+| `offRise` / `offWindow` | 5 °F / 15 min | 2–20 °F / 5–60 min |
+
+The remaining settings get limits when they're coded.
+
+## WiFi, updates, and storage
+
+WiFi works the same way as `garage-heater-v2` (its `src/webserver.cpp`), which has proven reliable. It adds a required password and a chosen access point mode. A dedicated `MaintainWifi` task runs these states:
+
+| State | Behavior |
+| --- | --- |
+| `STA_CONNECTED` | Joined the stored network. |
+| `STA_CONNECTING` | Trying the stored network, with the setup access point off. `WiFi.begin` is re-issued every 15 s for up to 45 s. |
+| `AP_SETUP` | The controller's own network, `battery_heater` by default, at `192.168.4.1`, with the full web UI. Open until a password is set, then password protected. After 2 min the trailer network is retried. The access point never shuts off while a phone is connected to it. |
+| `AP_ONLY` | The same network, kept on by choice. The trailer network is never tried. |
+
+- **No stored network:** stays in `AP_SETUP` indefinitely.
+- **Long outage:** after 30 min offline with a stored network, the controller reboots, but only when no zone is heating, only once per outage, and without the boot chirp. Retrying carries on after the reboot. It never reboots for this in `AP_ONLY`.
+- **Station settings:**
+  - `WiFi.setSleep(false)`
+  - `WIFI_ALL_CHANNEL_SCAN` with `WIFI_CONNECT_AP_BY_SIGNAL`, so it joins the strongest mesh access point
+  - `WiFi.persistent(false)`
+  - credentials stored in NVS
+- **WiFi mode setting:**
+  - `wifi` (default): join the trailer network, and keep trying forever if it drops, the same way garage-heater-v2 does. It tries for 45 s, offers the controller's own network for 2 min, then tries again. It never gives up or switches to `ap` by itself. The only pause is while a phone is connected to the controller's own network.
+  - `ap`: always use the controller's own network. There's no internet time in this mode, so the clock comes from the browser.
+- **Controller network settings:** name (1–32 characters) and password (8–63 characters), both changeable at any time from the WiFi page. Changing either one disconnects your phone, so the page first shows the new details to reconnect with.
+- **Hostname and mDNS:** `Battery-Heater`, so the UI is at `http://Battery-Heater.local`.
+- **Updates:** OTA from PlatformIO (`espota`) and `.bin` upload through the web UI. All heaters turn off first. Progress shows on the OLED. The watchdog is fed during transfer.
+- **OTA password:** kept in an untracked build-flags file. This differs from garage-heater-v2, which has its password in the source.
+- **Flash layout:** a custom partition table keeps the logs and history in their own LittleFS partition, so updating the UI files doesn't erase them. Set this before the first install, because changing it later needs a USB flash.
+- **Watchdog:** task watchdog at 30 s.
+- **Boot log:** chip, heap, and flash information.
+
+### First-time setup
+
+1. Connect a phone to the open `battery_heater` network. The page opens at `192.168.4.1`.
+2. Set the controller network's password. Until this is done, every other page and API call is refused and all outputs stay off.
+3. Reconnect with the new password.
+4. Optionally join the trailer network, or choose `ap` mode. Then assign the sensors, or load a settings backup.
+
+- The password protects the controller's own network. On the trailer network there's no separate login, so anyone on that WiFi can use the heater's page.
+- The first password travels over an open network, so set it somewhere private, not at a busy campground.
+- Passwords are never shown or returned by the API.
+
+### Settings backup
+
+- **Download** saves every setting, zone name, sensor assignment, and shunt entry to one JSON file.
+- **Restore** loads that file. It shows what will change and asks before applying. Every value is checked against the hard limits; any that fail are listed and left unchanged.
+- **Left out:** WiFi names and all passwords.
+- **Versions:** the file records the firmware version. Settings missing from an older file keep their current values.
+- **Replacing the controller:** flash the spare, set its password, and restore the file. The probes keep their addresses, so the assignments still match.
+
+### Factory reset
+
+Use the WiFi / System page, or the ESP32's BOOT button:
+
+1. With the controller running, hold BOOT for 10 s. The OLED counts down. Letting go early cancels.
+2. When the OLED asks, let go, then press BOOT once within 10 s to confirm. Doing nothing cancels.
+
+- **What happens:** all outputs turn off, then every setting, sensor assignment, WiFi detail, and password is erased and the controller restarts into first-time setup. Nothing heats until it's set up again.
+- **Kept:** the firmware, temperature log, event log, and energy totals.
+- **Why two steps:** a computer connected over USB can hold the BOOT line low, and that mustn't erase anything.
+- **Don't hold BOOT while pressing EN or applying power.** That puts the ESP32 in its USB flashing mode. If it happens, press EN alone.
+- A short press still silences the active alerts. EN only restarts the chip, so the firmware can't use it.
+
+## Firmware
+
+PlatformIO, Arduino framework, ESP32 DevKit. Libraries:
+
+- `paulstoffregen/OneWire` (probes are read directly, to tell a silent probe from damaged data)
+- `adafruit/Adafruit SSD1306`
+- `ottowinter/ESPAsyncWebServer-esphome`
+- `bblanchon/ArduinoJson`
+- LittleFS
+
+All of these are already used by garage-heater-v2; OneWire comes with its DallasTemperature library.
+
+| File | Responsibility |
+| --- | --- |
+| `src/main.cpp` | Startup, watchdog, task creation |
+| `src/config.*` | Settings in `Preferences` (NVS) with defaults and hard limits; saves are delayed so repeated changes write once |
+| `src/sensors.*` | Bus scan (bus pins come from a list: GPIO 4 and 15), ROM-to-role mapping, validation, freshness |
+| `src/heaters.*` | Per-zone state machine, follow mode, drain limit, and safety |
+| `src/fans.*` | Fan staging from box air, with battery backup |
+| `src/alarm.*` | Alerts, buzzer patterns, silencing and clearing |
+| `src/datalog.*` | Temperature log and event log |
+| `src/shunt.*` | Reads the Junctek KG-F over RS-485 |
+| `src/power.*` | Energy estimate, history, totals |
+| `src/net.*` | WiFi state machine, setup access point, mDNS, OTA, NTP |
+| `src/web.*` | UI files and the API |
+| `src/display.*` | OLED pages |
+| `data/` | Plain HTML/CSS/JS, dark theme, charts drawn as SVG (no chart library) |
+
+Startup and display behavior:
+
+- **Boot:** all outputs low, no output test, then one short buzzer chirp. A zone can heat only after its sensors are valid and fresh, or it has a neighbor to follow.
+- **OLED pages, rotating:**
+  1. Status and IP
+  2. Zones: both battery temperatures, plate temperature and target, and state for each of the 4 zones
+  3. Fans and power now
+
+### Web UI pages
+
+| Page | Contents |
+| --- | --- |
+| Dashboard | Battery bank: state of charge, voltage, and current in or out. Per-box cards with each zone's battery temperatures, plate temperature and target, heating state, and follow mode; box air; fans; power now; heater Ah used in the last 24 h against the limit; active alerts with Silence and Clear buttons. |
+| Temperatures | Graphs per zone (24 h / 7 d / 14 d) with heater on-times shaded; CSV download. |
+| Power | Live W/A by category; stacked graph (24 h / 7 d / 30 d / 1 y); totals for today, yesterday, 7 days, 30 days, and since reset (Ah and Wh); per-zone table. |
+| Setup | Every adjustable setting, with its default and allowed range (see [Settings](#settings)), grouped as heating, fans, probe checks, drain limit, alarms, and power estimate. |
+| Events | The event log. |
+| Sensors | Every probe found on each bus: address, raw reading, smoothed reading, age, and error counts. Assign each one a role and zone. Pinch a probe to see which reading rises. Probes that aren't assigned, and assigned ones that are missing, are highlighted. |
+| Test | Switch any output by hand (see [Manual output test](#manual-output-test)), next to live raw readings and the shunt's last reply. |
+| WiFi / System | Trailer network, WiFi mode, controller network name and password, firmware upload, settings backup and restore, reboot, reset totals, factory reset. |
+
+## API
+
+Every call is refused until the controller network's password is set (see [First-time setup](#first-time-setup)). After that there's no login in v1, because it runs on the trailer's network or the controller's own password-protected one. Token auth for write endpoints is planned later (see the deferred list).
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/status` | Temperatures, states, alerts, fans, mode, uptime, WiFi |
+| GET / PUT | `/api/config` | Settings, with defaults and allowed ranges. Out-of-range values are rejected. |
+| GET | `/api/sensors` | Bus scan, ROM addresses, roles, raw and smoothed readings, freshness, and error counts |
+| PUT | `/api/sensors/{rom}` | Assign a role and zone |
+| GET | `/api/backup` | Download the settings backup |
+| POST | `/api/restore` | Check or apply a settings backup |
+| POST | `/api/mode` | Global mode |
+| POST | `/api/zones/{n}/mode` | `auto` / `off` |
+| GET | `/api/alerts` | Alerts, with level, reason, start time, and whether each is active and silenced |
+| POST | `/api/alerts/{id}/silence` | Silence one alert |
+| POST | `/api/alerts/{id}/clear` | Clear one alert |
+| GET | `/api/temps/history?range=24h\|7d\|14d` | Temperature log (`&format=csv` to download) |
+| GET | `/api/events` | Event log |
+| GET | `/api/power` | Live power and totals |
+| GET | `/api/power/history?range=24h\|7d\|30d\|1y` | History series |
+| GET | `/api/battery` | Shunt readings: state of charge, voltage, current, remaining Ah, and how old they are |
+| POST | `/api/outputs/{name}/test` | Run or stop a manual test (`{"on": true, "seconds": 60}`) |
+| POST | `/api/time` | Browser time sync |
+| GET | `/metrics` | Prometheus text: temperatures, states, shunt readings, sensor error counts, and lifetime `*_amp_hours_total` / `*_watt_hours_total` counters |
+
+Zabbix can poll `/api/status` with an HTTP agent item and JSONPath preprocessing.
+
+## Deferred (not in v1)
+
+- Sensor auto-map (run one zone, find the sensors that warm up).
+- Limit on zones running at once, and staggered zone timing.
+- Token auth on write endpoints.
+- Heating only when solar or shore power is present (free input pins are reserved for it).
+
+## Battery shunt (Junctek KG-F)
+
+The KG-F (shunt plus measuring module, with a Bluetooth app) is the bench's main battery monitor. Its measuring module has an RS-485 "Link" port with pins B, A, GND, and NC. The controller asks it for readings every 5 s. Wiring is in [WIRING.md §10](WIRING.md#10-battery-shunt-rs-485).
+
+**What it's used for:**
+- Battery level, voltage, and current on the dashboard, in the API, and in `/metrics`.
+- The low-voltage and low-charge heating limits.
+- The real voltage for the power estimate.
+
+**Protocol** (from the KG-F manual): text at 115200 baud, each message ending in CR LF. The checksum is the sum of every value after it, modulo 255, plus 1. The rule matches the manual's live-readings example. Its `:r51` example is off by one, probably a misprint, so confirm that reply on the real unit.
+
+| Request | Returns |
+| --- | --- |
+| `:R50=<addr>,2,1,` | Live readings |
+| `:R51=<addr>,2,1,` | Settings, including the battery capacity used to work out state of charge |
+
+`:r50` reply, in order, with the manual's example values:
+
+| Field | Example | Meaning |
+| --- | --- | --- |
+| Address, checksum | 2, 215 | |
+| Voltage | 2056 | 20.56 V |
+| Current | 200 | 2.00 A |
+| Remaining capacity | 5408 | 5.408 Ah |
+| Used capacity | 4592 | 4.592 Ah |
+| Energy | 9437 | 0.09437 kWh |
+| Run time | 14353 | Seconds |
+| Temperature | 134 | 34 °C (value minus 100) |
+| Reserved | 0 | |
+| Output state | 0 | 0 = on; other codes are protection trips |
+| Current direction | 0 | 0 or 1; find out which is charging by testing |
+| Time remaining | 162 | Minutes |
+| Internal resistance | 30682 | 306.82 mΩ |
+
+- **Read only.** The protocol can also change the KG-F's settings and switch its output. The firmware never sends those commands.
+- **State of charge** is remaining capacity divided by the capacity set in the KG-F, so it's only as right as the KG-F's own setup.
+- **Bad replies:** a reply with a wrong checksum is thrown away. Readings go stale after 30 s. Heating never depends on the shunt, so losing it only shows a notice, with no buzzer.
+- **The other two meters** are display-only and can't be read.
+- **Possible upgrade:** more KG-F units can share the same RS-485 pair, each with its own address, with no extra ESP32 pins. The firmware reads a list of shunts, each with an address and a name, starting with one. Only one more is needed to see everything, because net battery current = incoming − outgoing.
+
+## Purchases
+
+- About 12 × DS18B20 waterproof steel probes (1 m lead), for 16 total with the 4 on hand (14 used, 2 spare).
+- One isolated RS-485 to TTL adapter: 3.3 V logic, automatic direction control, good for 115200 baud.
+- One 12 V active piezo buzzer, if not on hand.
+- Two 10–15 A inline fuses (heaters, one per box) and a 3 A and a 1 A fuse, if not on hand.
+
+Thermal switches: 8 of the 50 °C ones are needed (some on hand; check the count). 40 °C ones are ordered for possible later use.
+
+## Bring-up plan
+
+1. **Wire the bench** (see [WIRING.md](WIRING.md)):
+   - Pads in pairs with a 50 °C thermal switch on the plate beside each, and the plate sensors.
+   - Fused heater feeds.
+   - Move the single-sensor connector's data line from GPIO 4 to GPIO 15 and add its 4.7k pull-up. Box A on the 4-sensor connector, box B on the single-sensor connector.
+   - Buzzer on the GPIO 13 output.
+2. **Bring-up firmware** (written; see [BRINGUP.md](BRINGUP.md)):
+   - Scan both buses and print ROM addresses, temperatures, and per-sensor error counts. Leave it running for a few hours to check both buses are reliable with all sensors attached.
+   - Print all temperatures as CSV once a second to once a minute, for capturing test runs.
+   - Read the battery shunt and print its raw reply next to the decoded values, to compare with the Junctek display.
+   - Switch any output from the serial console, with an automatic shut-off at `plateMax` or after a set time.
+   - No automatic control beyond those shut-offs.
+3. **Characterize the zones:**
+   - Run one zone at a fixed target and record plate, battery, and box air curves, for both warm-up and cool-down.
+   - Note how far apart the two batteries on a plate normally get. Set `probeDiff` well above that.
+   - Pull one battery probe loose on purpose and record what it reads.
+   - Measure the pad's foam-facing side at full power. It should stay well below 165 °F, where XPS starts to soften.
+   - **Runaway test:** with the batteries off the plate, and someone watching, power a zone directly so the firmware can't turn it off. Confirm both thermal switches open, and record the plate and pad temperatures when they do. Do this for every zone before relying on it.
+   - In warm weather, run the chargers and inverters hard and record box air with no fan, one fan, and two. Use that to set `fan1On`, `fan2On`, `fanOff`, and `airHigh`.
+   - Note the highest plate temperature actually needed, then decide between the 50 °C and 40 °C switches.
+   - Repeat on a cold night. Results from a warm shop won't show the real heat loss.
+   - Measure zone current with a clamp meter, and do the XY-MOS voltage check in [WIRING.md §3](WIRING.md#3-heater-zone-4).
+   - Replace the estimated defaults with measured ones: `plateCap`, `plateMax`, `maxRun`, `ahLimit`, `probeDiff`, `riseMin`, `riseWindow`, `offRise`, and `offWindow`.
+4. **Full firmware:** control, then the web UI and API, then power history. The temperature log comes with control, so tuning data starts early.
+
+## Decision: thermal switches
+
+**Decided:** 2026-12-14.
+
+**Decision:** one 50 °C normally-closed switch per pad, screwed to the aluminum plate just beyond the end of its pad, with a thermal pad under it. Each switch is in series with its own pad. These replace the 80 °C switches planned earlier.
+
+**Why on the plate:** the plate touches the batteries, so its temperature is the one to limit. With a switch per pad, either switch can fail and the other still cuts half the heat.
+
+| Switch | Trips at (typical ±5 °C) | Result |
+| --- | --- | --- |
+| 40 °C | 95–113 °F | Overlaps the normal range, which goes up to 105 °F, so it could cut the heat during a hard warm-up. Best protection, because it trips at or below the 113 °F charging limit. |
+| **50 °C (chosen)** | 113–131 °F | Stays out of the way of normal control. A plate could pass 113 °F before it trips, but the "heater stuck on" alarm should sound well before that. |
+| 80 °C | 167–185 °F | Too hot to protect a battery. |
+
+**Revisit if:** testing shows the plates never need more than about 85 °F. Then fit the 40 °C switches and lower `plateCap` to 85 °F. These switches close again well below their trip point, often 10–20 °C lower, so a 40 °C switch that trips in normal use would leave its pad off for a long time.
+
+**Limit:** a pad that peels off the plate can overheat while the plate, and so the switch, stays cool. Check that every pad is fully bonded before closing up the box.
+
+## Decision: sensor buses
+
+**Decided:** 2026-12-12.
+
+**Decision:** two 1-wire buses, one per box, on the board's two existing sensor connectors. Box A uses the 4-sensor connector on GPIO 4, unchanged. Box B uses the single-sensor connector, with its data line separated from GPIO 4 and moved to GPIO 15, plus its own 4.7k pull-up. Inside each box some probes join at a common point, so each bus is partly a star.
+
+**Why:**
+- The original board has both connectors on one bus (the original firmware defines one bus, `MatTempsBus 4`, for all its sensors). Putting all 14 sensors on it, with star wiring and one pull-up, was judged too likely to drop out.
+- Two buses of 7 halve the cable on each bus, and a damaged cable in one box can't take down the other box's sensors.
+- Moving one data wire and adding one resistor is the least rework on a board that's already full.
+
+**Why GPIO 15:**
+- It's a startup-setting pin, but the ESP32 wants it high at startup, and the pull-up holds it there.
+- If bus B is shorted low at startup, the ESP32 still boots normally; it only stops printing its startup messages.
+- It toggles briefly during startup. The sensors treat that as a reset and ignore it.
+- It's two pins from GPIO 4 on the header (GPIO 2 is between them), so the wire is short.
+
+**Rejected:**
+- **GPIO 2:** the DevKit's blue LED loads the line, and a pull-up holding GPIO 2 high at startup blocks USB flashing.
+- **One shared bus on GPIO 4:** no rework, but all 14 sensors on one partly star bus, and one bad cable stops heating in both boxes. It stays available as a fallback: the firmware takes a list of bus pins, so only a setting changes.
+- **GPIO 16, 17, or 32:** safe pins, but farther from GPIO 4 on the header. Use one of them instead if it's easier to reach on the board.
+
+**Trade-offs that remain:**
+
+| Trade-off | Handling |
+| --- | --- |
+| A short or cut in one box's sensor cable takes down that box's sensors, so its heating stops. Follow mode can't help, because both neighbors are out. | Fail safe: that box's zones turn off. The "whole bus lost" urgent alarm sounds, and the external watchdog sees it. The other box keeps running. |
+| Some star wiring on each bus makes read errors more likely than a clean daisy chain. | The [sensor reading rules](#sensor-reading-rules) throw away bad reads, and a zone falls back or turns off only after 15–30 s with no good read. Per-sensor error counts show whether a bus is marginal. |
+| Bus A's pull-up is on the board. | If bus A shows errors, add a second 4.7k from DQ to 3V3 in box A's junction (in parallel, it makes about 2.35k). See [WIRING.md §5](WIRING.md#5-temperature-sensors-two-1-wire-buses). |
+
+## External watchdog (required before relying on the heater)
+
+The buzzer can't sound if the controller loses power or dies. Before the heater is trusted unattended, an independent system must alert when the controller stops responding.
+
+The plan is the future Raspberry Pi (separate repo), running Zabbix or Prometheus/Grafana:
+
+- Poll `/api/status` or `/metrics` every minute.
+- Alert to a phone when the controller doesn't respond for a few minutes.
+- Alert when it reports an alert, so an unheard buzzer still reaches you. Alerts include whether they're silenced, so the Pi can skip those.
+- Alert when it reboots unexpectedly (uptime drops).
+
+This repo only provides the endpoints. The watchdog itself lives in the Pi project.
+
+## Open items
+
+- Confirm the Weize BMS charge cutoff temperature.
+- Fan rated current (from the label).
+- The Junctek's Link port is free; its display has its own port. Confirm with a meter whether the two ports share the same A and B wires inside the module.
+- Check the chargers' and inverters' manuals for the air temperature where they start cutting output, and keep `fan2On` below the lowest one.
+- Confirm the switches on the plates are the 50 °C ones, are normally closed, and are rated for at least 5 A.
+- Trace where the single-sensor connector's data line joins GPIO 4 on the board, so it can be separated and moved to GPIO 15.
+- Confirm the old GPIO 13 output (an XY-MOS module) stays off during boot.
+- Decide whether to delete `battery_heater.ino`, `debug.cfg`, `debug_custom.json`, and `esp32.svd` once PlatformIO firmware replaces them.

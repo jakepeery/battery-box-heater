@@ -1,0 +1,10 @@
+# 4 MB flash. Logs have their own partition so updating the web UI doesn't erase them.
+# Changing this table later needs a USB flash.
+# Name,   Type, SubType,  Offset,   Size
+nvs,      data, nvs,      0x9000,   0x5000
+otadata,  data, ota,      0xe000,   0x2000
+app0,     app,  ota_0,    0x10000,  0x140000
+app1,     app,  ota_1,    0x150000, 0x140000
+ui,       data, spiffs,   0x290000, 0x40000
+logs,     data, spiffs,   0x2D0000, 0x120000
+coredump, data, coredump, 0x3F0000, 0x10000
