@@ -54,7 +54,7 @@ const SettingInfo SETTINGS[SETTING_COUNT] = {
     {"z4Ohms", "Power estimate", "Zone 4 resistance", "Both pads together, measured cold.", "ohm", 2.88, 1, 50, 0.01, false},
     {"fan1Amps", "Power estimate", "Fan 1 current", "From the fan's label.", "A", 0.15, 0, 5, 0.01, false},
     {"fan2Amps", "Power estimate", "Fan 2 current", "From the fan's label.", "A", 0.15, 0, 5, 0.01, false},
-    {"baseMa", "Power estimate", "Controller current", "What the controller itself uses, all the time.", "mA", 60, 0, 1000, 5, false},
+    {"baseMa", "Power estimate", "Controller current", "What the controller itself uses, all the time.", "mA", 80, 0, 1000, 5, false},
     {"chargeDir", "Power estimate", "Shunt charging code", "The direction number the shunt reports while charging: 0 or 1.", "", 1, 0, 1, 1, false},
 
     {"testTime", "Testing", "Manual test time", "How long a test runs unless you choose another time.", "min", 5, 0.5, 30, 0.5, false},

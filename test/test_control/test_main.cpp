@@ -3,6 +3,8 @@
 #include <string.h>
 #include <unity.h>
 
+#include <initializer_list>
+
 #include "alerts.h"
 #include "drain_limit.h"
 #include "fan_control.h"
@@ -276,6 +278,77 @@ static void test_warm_plate_at_start_is_not_a_fault() {
   Bench b(39, 78);
   b.run(16 * MINUTE, false);
   TEST_ASSERT_FALSE(b.heat.zone(0).notHeating);
+}
+
+// One plate with rough physics: 64 W pads, a 1/4" aluminum plate, two 100 Ah batteries, and a
+// probe that takes about a minute to respond. The probe can be knocked off into the box air, where it
+// responds more slowly.
+struct PlateModel {
+  float plateC, batteryC, airC, probeC;
+  float watts = 64;
+  float contact = 3;  // W per C into the batteries. A guess until it's measured.
+  bool loose = false;
+  float hottestC;
+
+  PlateModel(float batteryF, float airF)
+      : plateC(fToC(batteryF)), batteryC(plateC), airC(fToC(airF)), probeC(plateC), hottestC(plateC) {}
+  void second(bool on) {
+    const float toBattery = contact * (plateC - batteryC);
+    plateC += ((on && plateC < 50 ? watts : 0) - toBattery - 0.4f * (plateC - airC)) / 1430;
+    batteryC += (toBattery - 0.4f * (batteryC - airC)) / 22000;
+    probeC += loose ? (airC - probeC) / 240 : (plateC - probeC) / 60;
+    if (plateC > hottestC) hottestC = plateC;
+  }
+};
+
+// Runs zone 0 on the model while the rest of the bench stays warm.
+static void runModel(Bench& b, PlateModel& m, uint32_t ms) {
+  for (uint32_t t = 0; t < ms; t += 1000) {
+    m.second(b.on(0));
+    b.plate(0, cToF(roundf(m.probeC * 16) / 16));  // the probe's own step size
+    b.battery(0, cToF(m.batteryC), cToF(m.batteryC));
+    b.tick();
+  }
+}
+
+static void test_loose_plate_probe_during_a_run_is_found() {
+  for (float airF : {0.0f, 20.0f, 40.0f}) {
+    Bench b(60);
+    PlateModel m(33, airF);
+    runModel(b, m, HOUR);
+    TEST_ASSERT_TRUE(b.state(0) == ZoneState::Heating);
+    TEST_ASSERT_FALSE(b.heat.zone(0).notHeating);
+    m.loose = true;
+    runModel(b, m, 15 * MINUTE);
+    TEST_ASSERT_TRUE(b.heat.zone(0).notHeating);
+    TEST_ASSERT_FALSE(b.on(0));  // its neighbor isn't heating
+  }
+}
+
+static void test_pads_that_lose_power_during_a_run_are_found() {
+  Bench b(60);
+  PlateModel m(33, 10);
+  runModel(b, m, HOUR);
+  m.watts = 0;
+  runModel(b, m, 15 * MINUTE);
+  TEST_ASSERT_TRUE(b.heat.zone(0).notHeating);
+}
+
+static void test_healthy_runs_are_never_called_runaway() {
+  for (float batteryF : {-10.0f, 10.0f, 38.0f}) {
+    for (float contact : {1.0f, 3.0f, 10.0f}) {
+      for (float watts : {32.0f, 50.0f, 70.0f}) {  // one pad out, low voltage, and charging
+        Bench b(60);
+        PlateModel m(batteryF, batteryF);
+        m.watts = watts;
+        m.contact = contact;
+        runModel(b, m, 3 * HOUR);
+        m.airC -= 40;  // far worse than opening the bench on a cold night
+        runModel(b, m, 5 * HOUR);
+        TEST_ASSERT_FALSE(b.heat.zone(0).notHeating);
+      }
+    }
+  }
 }
 
 static void test_stuck_heater_is_found() {
@@ -840,6 +913,9 @@ int main() {
   RUN_TEST(test_loose_battery_probe_is_found_and_named);
   RUN_TEST(test_plate_that_never_warms_is_found);
   RUN_TEST(test_warm_plate_at_start_is_not_a_fault);
+  RUN_TEST(test_loose_plate_probe_during_a_run_is_found);
+  RUN_TEST(test_pads_that_lose_power_during_a_run_are_found);
+  RUN_TEST(test_healthy_runs_are_never_called_runaway);
   RUN_TEST(test_stuck_heater_is_found);
   RUN_TEST(test_slow_warming_while_off_is_not_stuck);
   RUN_TEST(test_staying_cold_warning);

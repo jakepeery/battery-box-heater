@@ -69,10 +69,15 @@ class HeaterControl {
     bool offWatching = false;
     float offLowF = 0;
     uint32_t offLowAt = 0;
+
+    bool onWatching = false;
+    uint32_t onSince = 0;
+    float onHighF = 0;
   };
 
   void checkProbes(uint8_t z, const HeaterInputs& in, const Settings& set, uint32_t now);
   void checkStuckOn(uint8_t z, const HeaterInputs& in, const Settings& set, uint32_t now);
+  void checkFalling(uint8_t z, const HeaterInputs& in, uint32_t now, uint32_t elapsed);
   bool ownSensorsOk(uint8_t z, const HeaterInputs& in) const;
   void runOnOwn(uint8_t z, const HeaterInputs& in, const Settings& set, uint32_t now, uint32_t elapsed);
   void follow(uint8_t z, const HeaterInputs& in, const Settings& set);

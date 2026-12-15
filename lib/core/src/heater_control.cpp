@@ -8,6 +8,12 @@ namespace {
 constexpr uint32_t OFF_SETTLE_MS = 10UL * 60UL * 1000UL;
 // The warming check means nothing if the pads were mostly off because the plate was already warm.
 constexpr float RISE_CHECK_MIN_DUTY = 0.8f;
+// 3D printers call this thermal runaway protection. If a plate reading falls fast while its pads
+// are on, the probe has come loose or the pads have lost power. The plate is heavy, so even a
+// sudden 70 F drop in box air cools it too slowly to count (simulated in test_control).
+constexpr float FALL_F = 5;             // beyond what FALL_SLOW_F_PER_MIN allows
+constexpr float FALL_SLOW_F_PER_MIN = 0.5f;
+constexpr uint32_t FALL_MIN_ON_MS = 5UL * 60UL * 1000UL;  // the probe lags behind the plate
 // At night, heating stops this far above the night limit.
 constexpr float NIGHT_BAND_F = 5;
 
@@ -120,6 +126,23 @@ void HeaterControl::checkStuckOn(uint8_t z, const HeaterInputs& in, const Settin
   } else if (plateF - r.offLowF > set[OFF_RISE]) {
     zones_[z].stuckOn = true;
   }
+}
+
+void HeaterControl::checkFalling(uint8_t z, const HeaterInputs& in, uint32_t now, uint32_t elapsed) {
+  Run& r = runs_[z];
+  if (!in.padsOn[z] || !in.zones[z].plateUsable || zones_[z].notHeating || !(zones_[z].targetF > 0)) {
+    r.onWatching = false;
+    return;
+  }
+  const float plateF = cToF(in.zones[z].plateC);
+  if (!r.onWatching) {
+    r.onWatching = true;
+    r.onSince = now;
+    r.onHighF = plateF;
+    return;
+  }
+  r.onHighF = fmaxf(plateF, r.onHighF - FALL_SLOW_F_PER_MIN * elapsed / 60000.0f);
+  if (now - r.onSince >= FALL_MIN_ON_MS && r.onHighF - plateF >= FALL_F) zones_[z].notHeating = true;
 }
 
 // On below the target, off at the target plus the band, and unchanged in between.
@@ -249,6 +272,7 @@ void HeaterControl::tick(const HeaterInputs& in, const Settings& set, uint32_t n
     const Batteries b = batteriesOf(t);
     checkProbes(i, in, set, now);
     checkStuckOn(i, in, set, now);
+    checkFalling(i, in, now, elapsed);
 
     // Too hot stays in force until the plate has cooled below where heating starts.
     const float plateF = cToF(t.plateC);

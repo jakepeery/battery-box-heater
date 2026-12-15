@@ -132,6 +132,7 @@ Off grid, one bad probe shouldn't stop the heat. Zones in the same box are neigh
 | Both battery probes stale | Sensor reading rules | Follows the neighbor until a probe recovers. |
 | Plate probe stale | Sensor reading rules | Follows the neighbor until the probe recovers. |
 | Zone not heating (often a loose plate probe) | The plate rises less than `riseMin` (3 °F) in the first `riseWindow` (15 min) of a heating run | Follows the neighbor until the alert is cleared. |
+| Plate reading falls during a run (loose plate probe, or pads without power) | With the pads on for at least 5 min, the reading falls 5 °F more than a steady 0.5 °F per minute would explain | Same as a zone that isn't heating |
 
 **Following** depends on what still works:
 
@@ -140,7 +141,8 @@ Off grid, one bad probe shouldn't stop the heat. Zones in the same box are neigh
 
 A zone can follow only a neighbor that is running normally on its own sensors. Otherwise it turns off. Following always raises a warning and shows on the dashboard.
 
-- The rise check covers only the start of a run. Later, the batteries soak up the heat and a healthy plate rises slowly.
+- The rise check covers only the start of a run. Later, the batteries soak up the heat and a healthy plate rises slowly, so the falling check takes over. It's the same idea as a 3D printer's thermal runaway protection.
+- The falling check can't see a probe that comes loose in air about as warm as the plate. `battStop`, `maxRun`, and the thermal switches still limit the heat.
 - If both of a plate's battery probes come loose together, they agree with each other and this check misses it. `plateCap`, `maxRun`, and the drain limit still bound the heat.
 - A cut sensor cable takes out both zones in a box, so neither has a neighbor to follow and that box stops heating.
 
@@ -249,7 +251,7 @@ The controller knows when every load is on, so energy is estimated as on-time ×
 | --- | --- | --- |
 | Zone *n* | V ÷ R<sub>n</sub> while on | R<sub>n</sub> = measured cold resistance of the zone's two pads in parallel (setting; default 2.88 Ω). A measured current can be entered instead. |
 | Fan *n* | Rated current while on | Setting. Default 0.15 A each, from the label of the Wathai 120 mm, 2000 RPM fans |
-| Baseline | Constant | Setting, default 60 mA (ESP32 with WiFi, OLED, sensors, after the buck converter's losses ≈ 0.8 W ≈ 1.4 Ah/day). Check once with a meter. |
+| Baseline | Constant | Setting, default 80 mA (measured at 12.8 V with the ESP32, OLED, MOSFET modules, and buck converter: 78 to 80 mA ≈ 1 W ≈ 1.9 Ah/day, with everything off and some probes not yet fitted). |
 
 - **Battery voltage:** the live reading from the battery shunt. If that's stale, the `busVolts` setting (default 13.2 V) is used, which keeps accuracy to about ±10%.
 - **The Junctek shunt is the real reading** of everything the bank supplies. This estimate shows the heating system's share of it, and the Power page shows both.
@@ -643,6 +645,7 @@ This repo only provides the endpoints. The watchdog itself lives in the Pi proje
 
 ## Open items
 
+- **Idea: compare the plates with each other.** While both zones in a box are heating, compare how far each plate is above its own batteries and how long its pads were on. This could find a loose plate probe in warm air, which the falling check misses, and one dead pad out of two. Two plates can disagree without showing which is wrong, so use the other box as a tiebreaker. Warn only at first. Collect a few cold nights of logs from all four zones before setting limits.
 - Confirm the Weize BMS charge cutoff temperature.
 - The Junctek's Link port is free; its display has its own port. Confirm with a meter whether the two ports share the same A and B wires inside the module.
 - Check the chargers' and inverters' manuals for the air temperature where they start cutting output, and keep `fan2On` below the lowest one.

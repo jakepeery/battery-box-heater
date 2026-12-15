@@ -4,6 +4,7 @@
 > - Design: [docs/DESIGN.md](docs/DESIGN.md)
 > - Wiring: [docs/WIRING.md](docs/WIRING.md)
 > - Loading the firmware, first-time setup, and testing the wiring: [docs/BRINGUP.md](docs/BRINGUP.md)
+> - Notes for a future circuit board: [docs/BOARD.md](docs/BOARD.md)
 >
 > Everything below this note describes the original 4-heater firmware (`battery_heater.ino`).
 
