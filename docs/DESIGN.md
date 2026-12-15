@@ -347,7 +347,7 @@ WiFi works the same way as `garage-heater-v2` (its `src/webserver.cpp`), which h
 | State | Behavior |
 | --- | --- |
 | `STA_CONNECTED` | Joined the stored network. |
-| `STA_CONNECTING` | Trying the stored network, with the setup access point off. `WiFi.begin` is re-issued every 15 s for up to 45 s. |
+| `STA_CONNECTING` | Trying the stored network, with the setup access point off. A failed attempt is retried after 1 s, and one that never ends after 20 s. This goes on for 45 s, or for 3 min if the network is in range and its password has worked before, because access points can refuse for a minute or more after another one goes down. |
 | `AP_SETUP` | The controller's own network, `battery_heater` by default, at `192.168.4.1`, with the full web UI. Open until a password is set, then password protected. After 2 min the trailer network is retried. The access point never shuts off while a phone is connected to it. |
 | `AP_ONLY` | The same network, kept on by choice. The trailer network is never tried. |
 
@@ -362,7 +362,7 @@ Each time the controller's own network starts, it first looks around for about 2
   - `WiFi.persistent(false)`
   - credentials stored in NVS
 - **WiFi mode setting:**
-  - `wifi` (default): join the trailer network, and keep trying forever if it drops, the same way garage-heater-v2 does. It tries for 45 s, offers the controller's own network for 2 min, then tries again. It never gives up or switches to `ap` by itself. The only pause is while a phone is connected to the controller's own network.
+  - `wifi` (default): join the trailer network, and keep trying forever if it drops, the same way garage-heater-v2 does. It tries for 45 s (3 min if the network is there but refusing), offers the controller's own network for 2 min, then tries again. It never gives up or switches to `ap` by itself. The only pause is while a phone is connected to the controller's own network.
   - `ap`: always use the controller's own network. There's no internet time in this mode, so the clock comes from the browser.
 - **Controller network settings:** name (1–32 characters) and password (8–63 characters), both changeable at any time from the WiFi page. Changing either one disconnects your phone, so the page first shows the new details to reconnect with.
 - **Hostname and mDNS:** `batteryHeater`, so the UI is at `http://batteryHeater.local`.

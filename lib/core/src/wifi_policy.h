@@ -11,13 +11,20 @@ struct WifiInputs {
   bool haveNetwork = false;  // a trailer network is saved
   bool apOnly = false;       // the owner chose to always use the controller's own network
   bool phoneOnAp = false;
+  bool joinFailed = false;  // an attempt ended since the last call
+  bool heard = false;       // and an access point was there, so it was refused or cut off
+  bool proven = false;      // the saved name and password have worked before
   bool busy = false;  // an output is on or an update is running, so don't reboot
 };
 
 class WifiPolicy {
  public:
   static constexpr uint32_t JOIN_MS = 45000;
-  static constexpr uint32_t RETRY_MS = 15000;
+  // Access points may refuse for a minute or more after another one goes down. A network that
+  // has never worked gets only JOIN_MS, so a mistyped password can be fixed soon.
+  static constexpr uint32_t JOIN_HEARD_MS = 180000;
+  static constexpr uint32_t RETRY_MS = 1000;     // after an attempt fails
+  static constexpr uint32_t ATTEMPT_MS = 20000;  // an attempt that never ends
   static constexpr uint32_t AP_HOLD_MS = 120000;
   static constexpr uint32_t AP_RECHECK_MS = 30000;  // after a phone leaves
   static constexpr uint32_t REBOOT_AFTER_MS = 1800000;
@@ -39,6 +46,9 @@ class WifiPolicy {
   WifiState state_ = WifiState::ApSetup;
   uint32_t since_ = 0;
   uint32_t lastTryAt_ = 0;
+  uint32_t failedAt_ = 0;
+  bool failed_ = false;
+  bool heard_ = false;
   uint32_t offlineSince_ = 0;
   bool rebootUsed_ = false;
 };

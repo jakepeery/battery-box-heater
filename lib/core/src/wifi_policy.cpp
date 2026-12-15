@@ -6,6 +6,7 @@
 WifiAction WifiPolicy::join(uint32_t now) {
   state_ = WifiState::Connecting;
   since_ = lastTryAt_ = now;
+  failed_ = heard_ = false;
   return WifiAction::StartStation;
 }
 
@@ -36,6 +37,9 @@ WifiAction WifiPolicy::tick(const WifiInputs& in, uint32_t now) {
       if (!in.linkUp) {
         state_ = WifiState::Connecting;
         since_ = lastTryAt_ = offlineSince_ = now;
+        heard_ = false;
+        failed_ = in.joinFailed;  // the link was lost, so try again. After a move, an attempt is already running.
+        failedAt_ = now;
       }
       return WifiAction::None;
     case WifiState::Connecting:
@@ -45,9 +49,15 @@ WifiAction WifiPolicy::tick(const WifiInputs& in, uint32_t now) {
         rebootUsed_ = false;
         return WifiAction::None;
       }
-      if (now - since_ > JOIN_MS) return offerAp(WifiState::ApSetup, now);
-      if (now - lastTryAt_ > RETRY_MS) {
+      if (in.joinFailed) {
+        failed_ = true;
+        failedAt_ = now;
+        heard_ |= in.heard;
+      }
+      if (now - since_ > (in.proven && heard_ ? JOIN_HEARD_MS : JOIN_MS)) return offerAp(WifiState::ApSetup, now);
+      if (failed_ ? now - failedAt_ >= RETRY_MS : now - lastTryAt_ > ATTEMPT_MS) {
         lastTryAt_ = now;
+        failed_ = false;
         return WifiAction::RetryJoin;
       }
       return WifiAction::None;

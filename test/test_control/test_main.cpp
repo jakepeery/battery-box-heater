@@ -735,10 +735,45 @@ static void test_wifi_recovers_after_a_drop() {
   in.linkUp = false;
   w.tick(in, 2000);
   TEST_ASSERT_TRUE(w.state() == WifiState::Connecting);
-  TEST_ASSERT_TRUE(w.tick(in, 18000) == WifiAction::RetryJoin);
+  TEST_ASSERT_TRUE(w.tick(in, 18000) == WifiAction::None);  // an attempt may still be running
+  in.joinFailed = true;
+  TEST_ASSERT_TRUE(w.tick(in, 18250) == WifiAction::None);
+  in.joinFailed = false;
+  TEST_ASSERT_TRUE(w.tick(in, 19250) == WifiAction::RetryJoin);
+  TEST_ASSERT_TRUE(w.tick(in, 20500) == WifiAction::None);  // only one retry per failure
   in.linkUp = true;
-  w.tick(in, 19000);
+  w.tick(in, 21000);
   TEST_ASSERT_TRUE(w.state() == WifiState::Connected);
+}
+
+// How long it tries before offering its own network, when every attempt fails after 3 s.
+static uint32_t joinTime(bool heard, bool proven) {
+  WifiPolicy w;
+  WifiInputs in;
+  in.haveNetwork = true;
+  in.proven = proven;
+  w.begin(in, 0);
+  for (uint32_t t = 250; t < HOUR; t += 250) {
+    in.joinFailed = t % 4000 == 3000;
+    in.heard = in.joinFailed && heard;
+    if (w.tick(in, t) == WifiAction::StartAp) return t;
+  }
+  return 0;
+}
+
+static void test_wifi_keeps_trying_a_network_that_refuses() {
+  TEST_ASSERT_UINT32_WITHIN(1000, WifiPolicy::JOIN_HEARD_MS, joinTime(true, true));
+  TEST_ASSERT_UINT32_WITHIN(1000, WifiPolicy::JOIN_MS, joinTime(false, true));  // out of range
+  TEST_ASSERT_UINT32_WITHIN(1000, WifiPolicy::JOIN_MS, joinTime(true, false));  // maybe a wrong password
+}
+
+static void test_wifi_gives_up_on_a_stuck_attempt() {
+  WifiPolicy w;
+  WifiInputs in;
+  in.haveNetwork = true;
+  w.begin(in, 0);
+  TEST_ASSERT_TRUE(w.tick(in, WifiPolicy::ATTEMPT_MS) == WifiAction::None);
+  TEST_ASSERT_TRUE(w.tick(in, WifiPolicy::ATTEMPT_MS + 250) == WifiAction::RetryJoin);
 }
 
 static void test_wifi_moves_to_a_much_stronger_access_point() {
@@ -836,6 +871,8 @@ int main() {
   RUN_TEST(test_wifi_leaves_a_connected_phone_alone);
   RUN_TEST(test_wifi_never_reboots_while_busy_or_in_ap_mode);
   RUN_TEST(test_wifi_recovers_after_a_drop);
+  RUN_TEST(test_wifi_keeps_trying_a_network_that_refuses);
+  RUN_TEST(test_wifi_gives_up_on_a_stuck_attempt);
   RUN_TEST(test_wifi_moves_to_a_much_stronger_access_point);
   RUN_TEST(test_wifi_stays_put_on_a_good_signal);
   RUN_TEST(test_quietest_channel);

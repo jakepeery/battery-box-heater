@@ -25,6 +25,7 @@ struct Saved {
   char name[33] = "";
   char password[64] = "";
   bool apOnly = false;
+  bool proven = false;  // this name and password have worked
 };
 
 // Survives a software restart, but not a power loss.
@@ -47,6 +48,9 @@ Found found[MAX_FOUND];
 uint8_t foundCount = 0;
 
 volatile bool rebootHeld = false;
+// Set by the WiFi library's task, cleared by ours.
+volatile bool joinFailed = false;
+volatile bool joinHeard = false;
 bool wifiReboot = false;
 // Only the WiFi task uses these.
 WifiPolicy policy;
@@ -58,6 +62,14 @@ void save(const char* key, const char* value) {
   Preferences prefs;
   if (!prefs.begin("net", false)) return;
   prefs.putString(key, value);
+  prefs.end();
+}
+
+// The caller holds the mutex.
+void saveProven() {
+  Preferences prefs;
+  if (!prefs.begin("net", false)) return;
+  prefs.putBool("proven", saved.proven);
   prefs.end();
 }
 
@@ -87,6 +99,9 @@ void logLink(WiFiEvent_t event, WiFiEventInfo_t info) {
     return;
   }
   const uint8_t reason = info.wifi_sta_disconnected.reason;
+  if (reason == WIFI_REASON_ASSOC_LEAVE) return;  // we ended it ourselves
+  if (reason != WIFI_REASON_NO_AP_FOUND) joinHeard = true;
+  joinFailed = true;
   Serial.printf("[WiFi] not joined to %s: %s (%u)\n", address,
                 WiFi.disconnectReasonName(static_cast<wifi_err_reason_t>(reason)), reason);
 }
@@ -96,7 +111,7 @@ void startStation(const Saved& s) {
   WiFi.setHostname(HOSTNAME);
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);  // power saving causes drops on many routers
-  WiFi.setAutoReconnect(true);
+  WiFi.setAutoReconnect(false);  // it skips some failures, and would interrupt our own retries
   // Join the strongest access point, not the first one heard.
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
   WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
@@ -237,6 +252,14 @@ void pollScan(const Saved& s) {
   WiFi.scanDelete();
 }
 
+// Remembers that this name and password work, so a later refusal is treated as temporary.
+void markProven(const Saved& used) {
+  Guard g;
+  if (saved.proven || strcmp(saved.name, used.name) != 0 || strcmp(saved.password, used.password) != 0) return;
+  saved.proven = true;
+  saveProven();
+}
+
 void task(void*) {
   esp_task_wdt_add(nullptr);
   bool first = true;
@@ -255,6 +278,10 @@ void task(void*) {
       }
     }
     WifiInputs in;
+    in.joinFailed = joinFailed;
+    in.heard = joinHeard;
+    joinFailed = joinHeard = false;
+    in.proven = s.proven;
     in.linkUp = WiFi.status() == WL_CONNECTED;
     in.haveNetwork = s.name[0] != '\0';
     in.apOnly = s.apOnly;
@@ -285,6 +312,7 @@ void task(void*) {
       }
       Serial.printf("[WiFi] %s\n", stateName(state));
       if (state == WifiState::Connected) {
+        markProven(s);
         wallclock::startNtp();
         roam.joined(now);
       }
@@ -317,6 +345,7 @@ void begin() {
     if (prefs.isKey("name")) prefs.getString("name", saved.name, sizeof saved.name);
     if (prefs.isKey("pass")) prefs.getString("pass", saved.password, sizeof saved.password);
     saved.apOnly = prefs.getBool("apOnly", false);
+    saved.proven = prefs.getBool("proven", false);
     prefs.end();
   }
   if (badNetworkName(saved.apName)) strlcpy(saved.apName, DEFAULT_AP_NAME, sizeof saved.apName);
@@ -370,8 +399,10 @@ const char* setTrailerNetwork(const char* name, const char* password) {
   Guard g;
   strlcpy(saved.name, name, sizeof saved.name);
   strlcpy(saved.password, password, sizeof saved.password);
+  saved.proven = false;
   save("name", name);
   save("pass", password);
+  saveProven();
   refreshInfo();
   markChanged();
   return nullptr;
@@ -392,8 +423,10 @@ const char* setApOnly(bool apOnly) {
 void forgetTrailerNetwork() {
   Guard g;
   saved.name[0] = saved.password[0] = '\0';
+  saved.proven = false;
   save("name", "");
   save("pass", "");
+  saveProven();
   refreshInfo();
   markChanged();
 }
