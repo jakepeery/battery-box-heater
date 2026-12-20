@@ -71,7 +71,9 @@ class ApiHandler : public AsyncWebHandler {
       return api::send(r, 200, doc);
     }
     const bool firstPassword = path == "/api/setup" && r->method() == HTTP_POST;
-    if (!net::setupDone() && !firstPassword) return api::fail(r, 403, "Set the controller's WiFi password first");
+    // The setup page offers a list of networks to join.
+    const bool looking = path == "/api/wifi/networks" || path == "/api/wifi/scan";
+    if (!net::setupDone() && !firstPassword && !looking) return api::fail(r, 403, "Set the controller's WiFi password first");
     if (r->method() == HTTP_GET) return api::handleGet(r, path);
     if (r->method() != HTTP_POST && r->method() != HTTP_PUT) return api::fail(r, 405, "That isn't allowed here");
 
@@ -86,7 +88,12 @@ class ApiHandler : public AsyncWebHandler {
     const JsonObject body = doc.as<JsonObject>();
     if (firstPassword) {
       if (net::setupDone()) return api::fail(r, 409, "The password is already set. Change it on the System page");
-      const char* why = net::setOwnNetwork(body["name"] | "", body["password"] | "");
+      // {"password": for the heater's own network, "network": and "networkPassword": one to join, if any}
+      const char* password = body["password"] | "";
+      const char* network = body["network"] | "";
+      const char* why = badNetworkPassword(password);
+      if (!why && *network) why = net::setTrailerNetwork(network, body["networkPassword"] | "");
+      if (!why) why = net::setOwnNetwork(net::info().apName, password);
       if (!why) events::add("First-time setup done");
       return api::answer(r, why);
     }

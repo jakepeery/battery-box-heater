@@ -36,8 +36,8 @@ pio run -e ota -t uploadfs
 Nothing turns on until this is done, including commands typed on the serial console.
 
 1. Join the open WiFi network `battery_heater`.
-2. Open `http://192.168.4.1` and choose a password.
-3. Join `battery_heater` again with that password, and open the same address.
+2. Open `http://192.168.4.1`. Pick the trailer's WiFi and enter its password, then make up a different password for `battery_heater`.
+3. Open `http://batteryheater.local` on the trailer's WiFi. If it isn't there, join `battery_heater` with the new password and open `http://192.168.4.1`.
 
 ## Before connecting the pads
 

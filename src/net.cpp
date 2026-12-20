@@ -119,6 +119,22 @@ void startStation(const Saved& s) {
   WiFi.begin(s.name, s.password);
 }
 
+// Copies the names from a finished scan. The caller holds the mutex.
+void keepFound(int16_t n) {
+  foundCount = 0;
+  for (int16_t i = 0; i < n && foundCount < MAX_FOUND; i++) {
+    const String name = WiFi.SSID(i);
+    bool skip = name.isEmpty() || name.length() > 32;
+    // Mesh networks show up once per access point. Results come strongest first.
+    for (uint8_t k = 0; k < foundCount && !skip; k++) skip = name == found[k].name;
+    if (skip) continue;
+    Found& f = found[foundCount++];
+    strlcpy(f.name, name.c_str(), sizeof f.name);
+    f.signal = WiFi.RSSI(i);
+    f.open = WiFi.encryptionType(i) == WIFI_AUTH_OPEN;
+  }
+}
+
 // Takes about 2 s. Falls back to channel 1 if looking around fails.
 uint8_t pickChannel() {
   SeenNetwork seen[40];
@@ -129,6 +145,10 @@ uint8_t pickChannel() {
     seen[count].channel = WiFi.channel(i);
     seen[count].signal = WiFi.RSSI(i);
     count++;
+  }
+  if (n >= 0) {
+    Guard g;
+    keepFound(n);  // so the setup page has a list right away
   }
   WiFi.scanDelete();
   return quietestChannel(seen, count);
@@ -235,18 +255,7 @@ void pollScan(const Saved& s) {
   if (n < 0) Serial.println("[WiFi] looking for networks failed");
   Guard g;
   scanning = false;
-  foundCount = 0;
-  for (int16_t i = 0; i < n && foundCount < MAX_FOUND; i++) {
-    const String name = WiFi.SSID(i);
-    bool skip = name.isEmpty() || name.length() > 32;
-    // Mesh networks show up once per access point. Results come strongest first.
-    for (uint8_t k = 0; k < foundCount && !skip; k++) skip = name == found[k].name;
-    if (skip) continue;
-    Found& f = found[foundCount++];
-    strlcpy(f.name, name.c_str(), sizeof f.name);
-    f.signal = WiFi.RSSI(i);
-    f.open = WiFi.encryptionType(i) == WIFI_AUTH_OPEN;
-  }
+  keepFound(n);
   if (roamLook) moveIfBetter(s, n);
   roamLook = false;
   WiFi.scanDelete();
@@ -378,6 +387,12 @@ const char* setOwnNetwork(const char* name, const char* password) {
     return "Choose a password";
   }
   Guard g;
+  // Copying a real network's name would pull its phones and computers over to this one.
+  bool taken = !strcmp(name, saved.name);
+  for (uint8_t i = 0; i < foundCount; i++) taken = taken || !strcmp(name, found[i].name);
+  if (taken && strcmp(name, saved.apName) != 0) {
+    return "Another WiFi network already has that name. This is the heater's own network, so it needs a different one";
+  }
   strlcpy(saved.apName, name, sizeof saved.apName);
   save("apName", name);
   if (password) {
@@ -397,6 +412,7 @@ const char* setTrailerNetwork(const char* name, const char* password) {
     if (const char* why = badNetworkPassword(password)) return why;
   }
   Guard g;
+  if (!strcmp(name, saved.apName)) return "That's the heater's own network. Choose the one it should join";
   strlcpy(saved.name, name, sizeof saved.name);
   strlcpy(saved.password, password, sizeof saved.password);
   saved.proven = false;

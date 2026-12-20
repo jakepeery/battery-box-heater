@@ -8,49 +8,123 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main style="margin: 0 auto; max-width: 520px">
-    <form id="form" class="card">
+  <main class="stack" style="margin: 0 auto; max-width: 520px">
+    <form id="form" class="stack">
       <h1>Set up the battery heater</h1>
-      <p class="dim">Choose a password for the heater's own WiFi. Until you do, nothing can be controlled and everything stays off.</p>
-      <label class="field">Network name
-        <input id="name" maxlength="32" required autocomplete="off" autocapitalize="none" spellcheck="false">
-      </label>
-      <label class="field">New password
-        <input id="password" type="password" minlength="8" maxlength="63" required autocomplete="new-password">
-        <span class="dim small">8 to 63 characters. Letters, numbers, and symbols.</span>
-      </label>
-      <label class="row"><input id="show" type="checkbox"> Show the password</label>
+      <section class="card">
+        <h2>1. Join your WiFi</h2>
+        <p class="dim">The network you already use, such as the trailer's, so you can open the heater from any of your devices.</p>
+        <label class="field">Your network
+          <select id="pick"></select>
+        </label>
+        <button id="look" type="button">Look again</button>
+        <label id="otherBox" class="field" hidden>Network name
+          <input id="other" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false">
+        </label>
+        <label id="theirsBox" class="field" hidden>Your WiFi's password
+          <input id="theirs" type="password" maxlength="63" autocomplete="off">
+          <span class="dim small">The one you already use for this network.</span>
+        </label>
+      </section>
+      <section class="card">
+        <h2>2. Protect the heater's own WiFi</h2>
+        <p class="dim">When your WiFi is out of reach, the heater offers its own network, <strong id="name">battery_heater</strong>. Make up a new password for it. Until you save one, everything stays off.</p>
+        <label class="field">New password for <span id="name2">battery_heater</span>
+          <input id="password" type="password" minlength="8" maxlength="63" required autocomplete="new-password">
+          <span class="dim small">8 to 63 characters. Write it down.</span>
+        </label>
+      </section>
+      <label class="check"><input id="show" type="checkbox"> Show the passwords</label>
       <p id="problem" class="bad" role="alert"></p>
-      <button id="save" class="primary">Save the password</button>
+      <button id="save" class="primary">Save</button>
     </form>
     <section id="done" class="card" hidden>
-      <h1>Password saved</h1>
-      <p>The heater's WiFi is restarting, so your phone will disconnect.</p>
+      <h1>Saved</h1>
+      <div id="joining" class="stack">
+        <p>The heater is joining <strong id="joined"></strong>. This takes up to a minute.</p>
+        <ol>
+          <li>Put this device back on <strong id="joined2"></strong>.</li>
+          <li>Open <a href="http://batteryheater.local">http://batteryheater.local</a></li>
+        </ol>
+        <p class="dim">If it isn't there, the WiFi password may have been wrong. Then the heater's own network comes back:</p>
+      </div>
       <ol>
-        <li>Join <strong id="newName"></strong> again, using your new password.</li>
-        <li>Open <a href="http://192.168.4.1">http://192.168.4.1</a></li>
+        <li>Join <strong id="name3"></strong> with the new password you just made up.</li>
+        <li>Open <a href="http://192.168.4.1">http://192.168.4.1</a>. The System page has the WiFi settings.</li>
       </ol>
-      <p class="dim">If your phone won't rejoin, tell it to forget the network first. It may still be trying the old one, which had no password.</p>
+      <p class="dim">If your device won't join it, tell it to forget that network first. It may remember it without a password.</p>
     </section>
   </main>
   <script>
+    "use strict";
     const $ = (id) => document.getElementById(id);
-    fetch("/api/setup").then((r) => r.json()).then((s) => { $("name").value = s.name; }).catch(() => {});
-    $("show").onchange = () => { $("password").type = $("show").checked ? "text" : "password"; };
+    const SKIP = "skip", OTHER = "other";  // network entries start with "n:", so these can't clash with a name
+    const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
+    const load = async (path) => (await fetch(path)).json();
+    const send = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+    function choose() {
+      const pick = $("pick").value;
+      const open = $("pick").selectedOptions[0].dataset.open === "1";
+      $("otherBox").hidden = pick !== OTHER;
+      $("other").required = pick === OTHER;
+      $("theirsBox").hidden = pick === SKIP || !pick || open;
+      $("theirs").required = !$("theirsBox").hidden && pick !== OTHER;
+    }
+    function list(networks) {
+      const before = $("pick").value;
+      const add = (value, text, open) => {
+        const o = new Option(text, value);
+        if (open) o.dataset.open = "1";
+        $("pick").add(o);
+      };
+      $("pick").replaceChildren();
+      add("", "Choose...");
+      for (const n of networks) add(`n:${n.name}`, `${n.name} (${n.signal > -60 ? "strong" : n.signal > -72 ? "good" : "weak"}${n.open ? ", open" : ""})`, n.open);
+      add(OTHER, "Another network...");
+      add(SKIP, "None: use only the heater's own WiFi");
+      $("pick").value = before;
+      if ($("pick").selectedIndex < 0) $("pick").value = "";
+      choose();
+    }
+    async function networks() {
+      $("look").disabled = true;
+      $("look").textContent = "Looking...";
+      for (let i = 0; i < 15; i++) {
+        try {
+          const found = await load("/api/wifi/networks");
+          if (!found.scanning) { list(found.networks); break; }
+        } catch { /* the WiFi pauses while it looks */ }
+        await pause(1000);
+      }
+      $("look").disabled = false;
+      $("look").textContent = "Look again";
+    }
+
+    $("pick").required = true;
+    list([]);
+    $("pick").onchange = choose;
+    $("look").onclick = async () => { await send("/api/wifi/scan", {}).catch(() => {}); networks(); };
+    $("show").onchange = () => { $("password").type = $("theirs").type = $("show").checked ? "text" : "password"; };
+    load("/api/setup").then((s) => { for (const id of ["name", "name2", "name3"]) $(id).textContent = s.name; }).catch(() => {});
+    networks();
+
     $("form").onsubmit = async (event) => {
       event.preventDefault();
+      const pick = $("pick").value;
+      const network = pick === SKIP ? "" : pick === OTHER ? $("other").value : pick.slice(2);
       $("save").disabled = true;
       $("problem").textContent = "";
       try {
-        const reply = await fetch("/api/setup", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name: $("name").value, password: $("password").value }),
-        });
+        const body = { password: $("password").value };
+        if (network) Object.assign(body, { network, networkPassword: $("theirsBox").hidden ? "" : $("theirs").value });
+        const reply = await send("/api/setup", body);
         if (!reply.ok) throw new Error((await reply.json()).error);
-        $("newName").textContent = $("name").value;
+        $("joined").textContent = $("joined2").textContent = network;
+        $("joining").hidden = !network;
         $("form").hidden = true;
         $("done").hidden = false;
+        scrollTo(0, 0);
       } catch (e) {
         $("problem").textContent = e instanceof TypeError ? "Can't reach the heater. Check that you're still on its WiFi, then try again." : e.message;
         $("save").disabled = false;

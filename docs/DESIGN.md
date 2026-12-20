@@ -378,14 +378,15 @@ Each time the controller's own network starts, it first looks around for about 2
 ### First-time setup
 
 1. Connect a phone to the open `battery_heater` network. The page opens at `192.168.4.1`.
-2. Set the controller network's password. Until this is done, every other page and API call is refused and all outputs stay off, including manual tests and the serial console's `on` command.
-3. Reconnect with the new password.
-4. Optionally join the trailer network, or choose `ap` mode. Then assign the sensors, or load a settings backup.
+2. On the setup page, pick the trailer network from the list and enter its password, or choose to use only the controller's own network. Then make up a password for the controller's own network. Until this is done, every other page and API call is refused and all outputs stay off, including manual tests and the serial console's `on` command.
+3. Open `http://batteryheater.local` on the trailer network, or rejoin the controller's own network with the new password.
+4. Assign the sensors, or load a settings backup.
 5. Choose Automatic on the Home page. Until then the mode is `all-off`.
 
 - The password protects the controller's own network. On the trailer network there's no separate login, so anyone on that WiFi can use the heater's page.
 - The first password travels over an open network, so set it somewhere private, not at a busy campground.
 - Passwords are never shown or returned by the API.
+- The controller's own network can't take the name of a saved or nearby network, because nearby devices would join it by mistake. An owner once entered the trailer network's name and password on the old setup page, which asked only for a "network name".
 
 ### Settings backup
 
@@ -491,7 +492,7 @@ Every call is refused until the controller network's password is set (see [First
 | GET | `/api/battery` | Shunt readings: state of charge, voltage, current, remaining Ah, and how old they are |
 | POST | `/api/outputs/{name}/test` | `{"on": true, "seconds": 60, "maxPlateF": 90}`: run or stop a manual test |
 | POST | `/api/outputs/stop` | Stop every test |
-| GET / POST | `/api/setup` | Whether setup is needed; set the first password. The only API calls allowed before setup. |
+| GET / POST | `/api/setup` | Whether setup is needed. POST `{"password", "network", "networkPassword"}`: the controller network's password and, if given, the network to join. Allowed before setup, with `/api/wifi/scan` and `/api/wifi/networks` for the list of networks. |
 | GET / PUT | `/api/wifi` | WiFi state. Change one thing per call: `network` + `password`, `ownName` + `ownPassword`, `apOnly`, or `forget` |
 | POST / GET | `/api/wifi/scan`, `/api/wifi/networks` | Look for networks, then read what was found |
 | POST | `/api/time` | Browser time sync |
