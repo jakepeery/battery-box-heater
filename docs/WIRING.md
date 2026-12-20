@@ -21,11 +21,11 @@ The heater system is a 12 V load, so:
 ```text
  12 VDC FUSE BOX (fed by the 80 A fuse from the main + bus bar)
         │
-        ├──[ F1A 15 A ]──── 14 AWG ────► BOX A HEATER + ──► VIN+ of zone modules Z1, Z2    (§3)
+        ├──[ F1A 15 A ]──── 14 AWG ────► BOX A, split to the 4 switches of Z1, Z2   (§3)
         │
-        ├──[ F1B 15 A ]──── 14 AWG ────► BOX B HEATER + ──► VIN+ of zone modules Z3, Z4    (§3)
+        ├──[ F1B 15 A ]──── 14 AWG ────► BOX B, split to the 4 switches of Z3, Z4   (§3)
         │
-        ├──[ F2   3 A ]──── 18 AWG ────► FAN + ──────────► VIN+ of FAN1, FAN2, BUZZER modules (§4)
+        ├──[ F2   3 A ]──── 18 AWG ────► FAN 1 +, FAN 2 +, BUZZER +                 (§4)
         │
         └──[ F3   1 A ]──── 20 AWG ────► BUCK IN+
                                           BUCK OUT+ (5.0 V) ──► ESP32 VIN
@@ -33,10 +33,13 @@ The heater system is a 12 V load, so:
 
  LOADS NEGATIVE BUS BAR (outgoing shunt → state-of-charge shunt → batteries)
         │
-        ├──── 14 AWG ────► BOX A HEATER − ──► VIN− of zone modules Z1, Z2
-        ├──── 14 AWG ────► BOX B HEATER − ──► VIN− of zone modules Z3, Z4
-        ├──── 18 AWG ────► VIN− of fan and buzzer modules
-        └──── 20 AWG ────► BUCK IN−
+        └──── 10 AWG ────► NEGATIVE BAR on the controller plate                     (§2)
+                              ├── 16 AWG ──► VIN− of Z1
+                              ├── 16 AWG ──► VIN− of Z2
+                              ├── 16 AWG ──► VIN− of Z3
+                              ├── 16 AWG ──► VIN− of Z4
+                              ├── 18 AWG ──► VIN− of FAN1, FAN2, BUZZER (daisy-chained)
+                              └── 20 AWG ──► BUCK IN−
 ```
 
 - **One heater fuse per box.** Each box's 2 zones (4 pads) draw about 9–10 A. A short in one box blows only that box's fuse, and the other box keeps heating.
@@ -49,7 +52,7 @@ Notes:
 - **Check the fuse box's 80 A feed has room.** The heater system adds up to about 20 A (all zones on while charging) on top of the existing 12 V loads: LEDs, vent fans, and devices.
 - **Fuse at the source end.** F1A, F1B, F2, and F3 are fuse-box circuits. If the fuse box has no free slots, use inline fuses as close to the fuse box as practical.
 - **Pads run above their 12 V rating.** The bus reaches about 14.4 V while charging. At that voltage a 25 W pad draws about 2.5 A and makes about 36 W, so a zone makes about 72 W. The firmware's plate-temperature control and the thermal switches limit how hot the pads get, so this is expected.
-- **Box feed links.** If you daisy-chain the 2 module VIN+ terminals in a box, the first link carries that box's full 9–10 A. Use 14 AWG for the link, or a small terminal strip.
+- **Heater positives skip the controller.** The module's `VIN+` and `OUT+` are tied together and it switches only the negative side, so each box's positive goes straight from the fuse to the box and splits there to its four switches. The only 12 V positive on the controller plate is the buck's.
 - **Set the buck output before connecting the ESP32.** Adjust it to 5.0 V with a meter.
 - **USB and VIN together:** avoid powering the ESP32 from USB and VIN at the same time unless you've confirmed your DevKit has a diode protecting the USB port. **VERIFY**.
 
@@ -59,38 +62,56 @@ The XY-MOS module has no optocoupler. Its control `GND` pin, `VIN−`, and the E
 
 ```text
  ESP32 GND ── JST GND ──┐
-                        ├── module VIN− ══(heavy wire)══ HEATER − BUS
+                        ├── module VIN− ══(short heavy wire)══ NEGATIVE BAR ══(10 AWG)══ LOADS −
                         │
                 (thin control wire: signal return only)
 ```
 
-**Every module's `VIN−` must have its own heavy wire to the negative bus.** If a zone module's `VIN−` is missing or loose, its pad current (about 5 A) returns through the thin JST ground wire and the ESP32 board. That will burn the wire or reset the ESP32.
+**Every zone module's `VIN−` must have its own short 16 AWG wire to the negative bar.** If one is missing or loose, its pad current (about 5 A) returns through the thin JST ground wire and the ESP32 board. That will burn the wire or reset the ESP32.
+
+**Use one bar and one wire to the Loads negative bus, not a separate long negative for each box.** The modules' grounds are also joined through the thin JST wires. With two long negatives, part of one box's heater current would return through the JST wires and the ESP32 board to the other box's wire.
+
+**The 10 AWG wire carries everything.** If it comes loose, all heating stops and the controller loses its normal ground. Current could then return through anything else that grounds the ESP32, such as a USB cable. Crimp ring terminals on both ends, tighten them well, and secure the wire so it can't be pulled.
+
+### Layout on the controller plate
+
+![Power layout on the controller plate](power-layout.png)
+
+The plate and boards stay where they are. The drawing is to scale, turned so the module screw terminals point up. The `VIN−` and `OUT−` sides may be swapped; check the module labels. Fan and buzzer output wires aren't shown.
+
+- **Negative bar:** in the empty area above the buck converter, about 73 × 65 mm. It needs at least 7 positions: the 10 AWG wire, four zones, the fans and buzzer (daisy-chained, 18 AWG), and the buck.
+- **Zones** use the four modules at the open end of the plate, nearest the bar. Fans, buzzer, and spare use the other four. The modules are identical, so only the signal plugs move, and the firmware doesn't change. Label each plug by its output first.
+- **Power wires** enter at the end away from the ESP32. Probe, display, and signal wires stay at the ESP32's end.
+- **Signal leads:** shorten them and run them down the gap beside the ESP32 board.
 
 ## 3. Heater zone (×4)
 
 Each zone is one plate on one XY-MOS module. It has 2 pads in parallel, each in series with its own 50 °C thermal switch. Why: [DESIGN.md, Decision: thermal switches](DESIGN.md#decision-thermal-switches).
 
 ```text
-                       XY-MOS module (Zn)
-                  ┌─────────────────────────────┐         50 °C NC
- HEATER + BUS ───►│ VIN+ ═════════════════ OUT+ │───┬──► SWITCH a ──► PAD a ──┐
-                  │      (tied on the board)    │   │                         │
- HEATER − BUS ───►│ VIN−                        │   └──► SWITCH b ──► PAD b ──┤
-                  │                             │                             │
-                  │ OUT−  (switched: connects   │◄────────────────────────────┘
-                  │        to VIN− when ON)     │
-                  │                             │
- ESP32 GPIO ─────►│ TRIG/PWM  (J1)              │
- ESP32 GND ──────►│ GND       (J1)              │
-                  └─────────────────────────────┘
+ F1A or F1B + ──┬──► SWITCH a ──► PAD a ──┐
+ (split in the  │                         │
+  battery box)  └──► SWITCH b ──► PAD b ──┤
+                                          │ zone return
+                  ┌──── XY-MOS (Zn) ────┐ │
+                  │ OUT−  (connects to  │◄┘
+                  │        VIN− when ON)│
+ NEGATIVE BAR ───►│ VIN−                │
+ ESP32 GPIO ─────►│ TRIG/PWM  (J1)      │
+ ESP32 GND ──────►│ GND       (J1)      │     VIN+ and OUT+: leave empty
+                  └─────────────────────┘
 ```
 
-- The module switches the negative side. OUT+ is always live, so the pads and thermal switches are at 12 V even when the zone is off. Treat them as live.
+- **The pads and thermal switches are live at 12 V even when the zone is off,** because the module only opens the negative side. Pull that box's heater fuse (F1A or F1B) before working on its plates. Turning the zone off isn't enough.
+- **Keep the zone return wire (pads to `OUT−`) from touching ground.** If it does, the pads heat and the controller can't stop them; only the thermal switches limit them. Use loom or a grommet wherever it passes an edge.
+- **VERIFY** before wiring: with the power off, `VIN+` to `OUT+` reads about 0 Ω. Then run one zone with nothing on `VIN+` before wiring the rest. If the module doesn't work that way, feed its `VIN+` from the heater positive too.
+- **VERIFY** which terminal block is `VIN` and which is `OUT` from the labels on the module.
 - **Thermal switches (50 °C, one per pad):** screw each one to the plate just beyond the end of its pad, metal face down on a thermal pad. Peel the liner off both sides of the thermal pad first.
 - **Screws:** they must not stick up through the battery side of the plate, where they could wear into a battery case.
 - **Terminals:** use insulated female spade connectors. A bare terminal is live at 12 V and sits close to the plate. Check that the terminals clear the foam when the plate is on its ledge, and cut a pocket in the foam if they don't.
 - **VERIFY** every switch before fitting it. KSD301s come in normally-open and normally-closed versions that look the same. At room temperature a normally-closed one reads near 0 Ω. Also check the temperature marked on the case, because 50 °C and 80 °C ones look alike.
-- Module to the split point, and the shared return: 16 AWG (about 5 A at 14.4 V).
+- Module `OUT−` to the point where the two pads join, and `VIN−` to the negative bar: 16 AWG (about 5 A at 14.4 V).
+- The switches sit at the opposite end of the pads from the pad leads, so one lead of each pad has to come back around to its switch. Route it beside the pad, not over it.
 - Each pad lead after the split: 18 AWG (about 2.5 A).
 - Make the splits with solder and heat-shrink or lever connectors, not twist-and-tape.
 - **VERIFY** at commissioning: with a zone on and both pads connected, measure DC volts from the module's `OUT−` to `VIN−`. Under 0.1 V is good. From 0.1 to 0.25 V, recheck after 10 minutes. Over 0.25 V means it isn't switching fully on, so use two modules for that zone, one per pad, driven by the same GPIO.
@@ -106,12 +127,13 @@ The bottom foam is 1" pink XPS, which softens at around 165 °F.
 ## 4. Fan channel (×2)
 
 ```text
-                  ┌──────────── XY-MOS (FANn) ──┐
- FAN + ──────────►│ VIN+ ═════════════════ OUT+ │───► Fan red (+)
- 12 V − bus ─────►│ VIN−                   OUT− │◄─── Fan black (−)
- ESP32 GPIO ─────►│ TRIG/PWM                    │
- ESP32 GND ──────►│ GND                         │
-                  └─────────────────────────────┘
+ F2 + ──────────────────────────────────────► Fan red (+)
+
+                  ┌──── XY-MOS (FANn) ───┐
+ NEGATIVE BAR ───►│ VIN−            OUT− │◄─── Fan black (−)
+ ESP32 GPIO ─────►│ TRIG/PWM             │
+ ESP32 GND ──────►│ GND                  │     VIN+ and OUT+: leave empty
+                  └──────────────────────┘
 ```
 
 - One pair of 2-wire fans for the whole bench, on/off only, on their original outputs (GPIO 19 and 18).
@@ -125,12 +147,13 @@ The buzzer uses the existing output on GPIO 13, which used to drive the solar re
 It's an XY-MOS module like the others, so wire it the same way as a fan:
 
 ```text
-                  ┌──────────── XY-MOS (BUZ) ───┐
- FAN + (F2) ─────►│ VIN+ ═════════════════ OUT+ │───► Buzzer (+)
- 12 V − bus ─────►│ VIN−                   OUT− │◄─── Buzzer (−)
- ESP32 GPIO 13 ──►│ TRIG/PWM                    │
- ESP32 GND ──────►│ GND                         │
-                  └─────────────────────────────┘
+ F2 + ──────────────────────────────────────► Buzzer (+)
+
+                  ┌──── XY-MOS (BUZ) ────┐
+ NEGATIVE BAR ───►│ VIN−            OUT− │◄─── Buzzer (−)
+ ESP32 GPIO 13 ──►│ TRIG/PWM             │
+ ESP32 GND ──────►│ GND                  │     VIN+ and OUT+: leave empty
+                  └──────────────────────┘
 ```
 
 - **VERIFY:** HIGH turns the output on (the original firmware used HIGH = on), and it stays off while the ESP32 boots.
@@ -265,8 +288,11 @@ Measure each pad's cold resistance through its thermal switch before connecting 
 ## 9. Pre-power checklist
 
 - [ ] Fuses F1A, F1B, F2, and F3 fitted, with the correct ratings.
-- [ ] Every module `VIN−` has a heavy wire to the negative bus (§2).
-- [ ] All negatives returned to the Loads negative bus bar (not the battery or Solar/Charge bus bar).
+- [ ] Every zone module `VIN−` has its own 16 AWG wire to the negative bar, and the fan and buzzer modules are chained to it (§2).
+- [ ] 10 AWG wire from the negative bar to the Loads negative bus bar is tight at both ends and secured (§2).
+- [ ] `VIN+` to `OUT+` reads about 0 Ω on the modules, and one zone tested with nothing on `VIN+` (§3).
+- [ ] Zone return wires protected wherever they pass an edge, with no continuity to ground while the zone is off (§3).
+- [ ] The negative bar returns to the Loads negative bus bar (not the battery or Solar/Charge bus bar).
 - [ ] Spare capacity confirmed on the 12 VDC fuse box's 80 A feed.
 - [ ] Buck output measured at 5.0 V before connecting to ESP32 VIN.
 - [ ] Every thermal switch confirmed as 50 °C and normally closed.
