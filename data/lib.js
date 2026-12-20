@@ -185,6 +185,7 @@ function rangePicker(keys, current, onPick) {
 // ---- wording ----
 
 const temp = (f, digits = 0) => (f === null || f === undefined ? "--" : `${Number(f).toFixed(digits)}°`);
+const signed = (f) => `${f > 0 ? "+" : f < 0 ? "−" : ""}${Math.abs(f).toFixed(1)}°`;
 const fixed = (v, digits) => (v === null || v === undefined ? "--" : Number(v).toFixed(digits));
 
 function duration(seconds) {

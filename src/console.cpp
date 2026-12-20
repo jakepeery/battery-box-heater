@@ -138,7 +138,7 @@ void commandRadio(const char* what) {
 }
 
 void printTemps(uint32_t now) {
-  Serial.println("\n #  bus address           place  raw F   used F   age s  accepted  no reply  corrupt  jumps  stale  last problem");
+  Serial.println("\n #  bus address           place  raw F  offset   used F   age s  accepted  no reply  corrupt  jumps  stale  last problem");
   for (uint8_t i = 0; i < sensors::count(); i++) {
     const sensors::Probe& p = sensors::at(i);
     const ProbeFilter::Counts& n = p.filter.counts();
@@ -147,8 +147,8 @@ void printTemps(uint32_t now) {
     if (p.hasRaw) snprintf(raw, sizeof raw, "%.1f", cToF(p.rawC));
     if (p.filter.usable(now)) snprintf(used, sizeof used, "%.1f", cToF(p.filter.value()));
     if (p.filter.everRead()) snprintf(age, sizeof age, "%u", p.filter.ageMs(now) / 1000);
-    Serial.printf("%2u   %c  %s  %-5s %6s  %7s  %6s  %8u  %8u  %7u  %5u  %5u  %s%s%s\n", i, 'A' + p.bus, rom,
-                  sensors::roleName(p.role), raw, used, age, n.accepted, p.noReply, p.corrupt, n.spikes, n.staleEvents,
+    Serial.printf("%2u   %c  %s  %-5s %6s  %+6.1f  %7s  %6s  %8u  %8u  %7u  %5u  %5u  %s%s%s\n", i, 'A' + p.bus, rom,
+                  sensors::roleName(p.role), raw, p.filter.offset() * 1.8f, used, age, n.accepted, p.noReply, p.corrupt, n.spikes, n.staleEvents,
                   p.lastProblem, p.found ? "" : " MISSING", p.missingPower ? " NO POWER WIRE" : "");
   }
   if (sensors::count() == 0) Serial.println("No probes found. Check the wiring, then type: scan");

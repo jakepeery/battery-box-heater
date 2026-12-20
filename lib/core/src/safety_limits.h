@@ -19,6 +19,10 @@ constexpr float PROBE_MAX_C = 85.0f;
 // A DS18B20 reports exactly this after losing power, before its first conversion.
 constexpr float PROBE_POWER_ON_C = 85.0f;
 
+// The largest correction allowed for a probe that reads high or low. Corrected readings
+// feed the limits above, so a mistyped offset can't hide a really hot plate.
+constexpr float PROBE_OFFSET_MAX_C = fDeltaToC(10.0f);
+
 // A bigger jump than this in one reading needs a second reading to confirm it.
 constexpr float SPIKE_SLOW_C = fDeltaToC(10.0f);   // batteries and air
 constexpr float SPIKE_PLATE_C = fDeltaToC(20.0f);  // plates change faster

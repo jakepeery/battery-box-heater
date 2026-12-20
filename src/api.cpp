@@ -202,6 +202,7 @@ void getSensors(AsyncWebServerRequest* r) {
     o["role"] = p.role < sensors::ROLE_COUNT ? sensors::roleName(p.role) : "";
     put(o["rawF"], p.hasRaw ? cToF(p.rawC) : NAN, 2);
     put(o["usedF"], p.filter.usable(now) ? cToF(p.filter.value()) : NAN, 1);
+    put(o["offsetF"], p.filter.offset() * 1.8f, 1);
     if (p.filter.everRead()) o["age"] = p.filter.ageMs(now) / 1000;
     o["found"] = p.found;
     o["missingPower"] = p.missingPower;
@@ -213,6 +214,13 @@ void getSensors(AsyncWebServerRequest* r) {
     o["lastProblem"] = String(p.lastProblem);
   }
   send(r, 200, doc);
+}
+
+// Offsets are kept to a tenth of a degree F.
+constexpr float OFFSET_MAX_F = 10;
+bool offsetAllowed(float f) { return fabsf(f) <= OFFSET_MAX_F; }  // false for NaN too
+float offsetToC(float f) {
+  return constrain(fDeltaToC(roundf(f * 10) / 10), -PROBE_OFFSET_MAX_C, PROBE_OFFSET_MAX_C);
 }
 
 void putSensor(AsyncWebServerRequest* r, const String& romText, JsonObject body) {
@@ -227,6 +235,40 @@ void putSensor(AsyncWebServerRequest* r, const String& romText, JsonObject body)
     if (memcmp(sensors::at(i).rom, rom, 8) != 0) continue;
     if (!sensors::assign(i, role)) return fail(r, 500, "Could not save that");
     events::add("Probe %s is now %s", romText.c_str(), *name ? name : "unassigned");
+    return done(r);
+  }
+  fail(r, 404, "That probe hasn't been found");
+}
+
+void putSensorOffset(AsyncWebServerRequest* r, const String& romText, JsonVariant value) {
+  uint8_t rom[8];
+  if (!sensors::romFromText(romText.c_str(), rom)) return fail(r, 404, "That isn't a probe address");
+  const float f = value.is<float>() ? value.as<float>() : NAN;
+  if (!offsetAllowed(f)) return fail(r, 400, "The offset must be from -10 to 10 F");
+  if (outputs::anyZoneOn()) return fail(r, 409, "A heater is on. Turn heating off before changing an offset");
+  for (uint8_t i = 0; i < sensors::count(); i++) {
+    if (memcmp(sensors::at(i).rom, rom, 8) != 0) continue;
+    if (!sensors::setOffset(rom, offsetToC(f))) return fail(r, 500, "Could not save that");
+    events::add("Probe %s offset is now %.1f F", romText.c_str(), f);
+    return done(r);
+  }
+  fail(r, 404, "That probe hasn't been found");
+}
+
+void removeSensor(AsyncWebServerRequest* r, const String& romText) {
+  uint8_t rom[8];
+  if (!sensors::romFromText(romText.c_str(), rom)) return fail(r, 404, "That isn't a probe address");
+  if (outputs::anyZoneOn()) return fail(r, 409, "A heater is on. Turn heating off before removing probes");
+  for (uint8_t i = 0; i < sensors::count(); i++) {
+    const sensors::Probe& p = sensors::at(i);
+    if (memcmp(p.rom, rom, 8) != 0) continue;
+    if (p.filter.usable(millis())) {
+      return fail(r, 409, "That probe is still answering. Unplug it, wait 30 seconds, then remove it");
+    }
+    const uint8_t role = p.role;
+    if (!sensors::remove(i)) return fail(r, 500, "Could not save that");
+    events::add("Probe %s removed (was %s)", romText.c_str(),
+                role == sensors::UNASSIGNED ? "unassigned" : sensors::roleName(role));
     return done(r);
   }
   fail(r, 404, "That probe hasn't been found");
@@ -359,6 +401,12 @@ void getBackup(AsyncWebServerRequest* r) {
     sensors::romToText(p->rom, rom);
     places[sensors::roleName(i)] = String(rom);
   }
+  JsonObject offsets = doc["probeOffsets"].to<JsonObject>();
+  for (uint8_t i = 0; i < sensors::count(); i++) {
+    char rom[17];
+    sensors::romToText(sensors::at(i).rom, rom);
+    put(offsets[String(rom)], sensors::at(i).filter.offset() * 1.8f, 1);
+  }
   doc["shuntAddress"] = shunt::address();
   send(r, 200, doc);
 }
@@ -381,6 +429,21 @@ void restoreZones(JsonArray zones, bool apply, JsonArray changes, JsonArray prob
       if (apply) config::setZoneAuto(i, isAuto);
     }
     i++;
+  }
+}
+
+void restoreOffsets(JsonObject offsets, bool apply, JsonArray changes, JsonArray problems) {
+  for (JsonPair kv : offsets) {
+    const char* address = kv.key().c_str();
+    uint8_t rom[8];
+    const float f = kv.value().is<float>() ? kv.value().as<float>() : NAN;
+    if (!sensors::romFromText(address, rom) || !offsetAllowed(f)) {
+      note(problems, address, "isn't a valid probe offset");
+      continue;
+    }
+    if (fabsf(sensors::savedOffset(rom) - offsetToC(f)) < 0.01f) continue;
+    note(changes, address, String("offset set to ") + String(f, 1) + " F");
+    if (apply && !sensors::setOffset(rom, offsetToC(f))) note(problems, address, "offset could not be saved");
   }
 }
 
@@ -703,6 +766,7 @@ int restore(JsonObject b, bool apply, JsonDocument& result) {
   if (apply && changes.size()) config::apply(next);
   restoreZones(b["zones"], apply, changes, problems);
   restoreSensors(b["sensors"], apply, changes, problems);
+  restoreOffsets(b["probeOffsets"], apply, changes, problems);
   if (b["shuntAddress"].is<int>()) {
     const int a = b["shuntAddress"];
     if (a < 1 || a > 99) {
@@ -741,6 +805,7 @@ void handlePut(AsyncWebServerRequest* r, const String& path, JsonObject body) {
   if (path == "/api/config") return putConfig(r, body);
   if (path == "/api/wifi") return answer(r, changeWifi(body));
   const String rom = between(path, "/api/sensors/", "");
+  if (rom.length() && !body["offsetF"].isNull()) return putSensorOffset(r, rom, body["offsetF"]);
   if (rom.length()) return putSensor(r, rom, body);
   fail(r, 404, NOT_FOUND);
 }
@@ -751,6 +816,7 @@ void handlePost(AsyncWebServerRequest* r, const String& path, JsonObject body) {
   if (path == "/api/restore") return postRestore(r, body);
   if ((part = between(path, "/api/outputs/", "/test")).length()) return postTest(r, part, body);
   if ((part = between(path, "/api/zones/", "/mode")).length()) return postZoneMode(r, part, body);
+  if ((part = between(path, "/api/sensors/", "/remove")).length()) return removeSensor(r, part);
   if ((part = between(path, "/api/alerts/", "/silence")).length()) {
     return control::silence(part.c_str()) ? done(r) : fail(r, 404, "That alert isn't listed");
   }

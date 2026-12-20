@@ -22,6 +22,10 @@ class ProbeFilter {
     staleAfterMs_ = staleAfterMs;
   }
 
+  // Added to value(). Readings are still checked as the probe sent them.
+  void setOffset(float c) { offsetC_ = c; }
+  float offset() const { return offsetC_; }
+
   // A reading that arrived intact from the probe.
   ReadResult sample(float c, uint32_t now);
   // The probe didn't answer, or its data was corrupt.
@@ -31,7 +35,7 @@ class ProbeFilter {
 
   // True only when the value is recent and the probe has proved itself.
   bool usable(uint32_t now) const { return trusted_ && now - lastGoodAt_ <= staleAfterMs_; }
-  // Average of the last 3 accepted readings. Check usable() first.
+  // Average of the last 3 accepted readings, plus the offset. Check usable() first.
   float value() const;
   bool everRead() const { return everGood_; }
   float lastGood() const { return lastGood_; }
@@ -43,6 +47,8 @@ class ProbeFilter {
 
   float spikeC_ = SPIKE_SLOW_C;
   uint32_t staleAfterMs_ = STALE_SLOW_MS;
+
+  float offsetC_ = 0;
 
   float recent_[3] = {0, 0, 0};
   uint8_t recentCount_ = 0;

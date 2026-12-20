@@ -53,7 +53,7 @@ float ProbeFilter::value() const {
   if (recentCount_ == 0) return NAN;
   float sum = 0;
   for (uint8_t i = 0; i < recentCount_; i++) sum += recent_[i];
-  return sum / recentCount_;
+  return sum / recentCount_ + offsetC_;
 }
 
 void ProbeFilter::accept(float c, uint32_t now) {

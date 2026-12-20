@@ -68,18 +68,68 @@ pages.probes = {
     return h("section", { class: "card", id: `probe-${p.rom}` },
       h("div", { class: "row spread" },
         h("div", {}, h("div", { class: "big num" }, temp(p.usedF, 1)),
-          h("div", { class: "dim small num" }, p.usedF === null ? `Last reading ${temp(p.rawF, 1)}` : `${change >= 0 ? "+" : "−"}${Math.abs(change).toFixed(1)}° in 30 s`)),
-        warming ? h("span", { class: "pill heat" }, "Warming") : state ? h("span", { class: "pill warn" }, state) : h("span", { class: "dim" }, `Connector ${p.bus}`)),
+          h("div", { class: "dim small num" }, p.usedF === null ? `Last reading ${temp(p.rawF === null ? null : p.rawF + p.offsetF, 1)}` : `${change >= 0 ? "+" : "−"}${Math.abs(change).toFixed(1)}° in 30 s`)),
+        h("div", { class: "row" },
+          warming ? h("span", { class: "pill heat" }, "Warming") : state ? h("span", { class: "pill warn" }, state) : h("span", { class: "dim" }, `Connector ${p.bus}`),
+          p.usedF === null ? h("button", {
+            class: "danger small", "aria-label": `Remove probe ${p.rom}`, onclick: (e) => this.remove(p, e.currentTarget),
+          }, "Remove") : null)),
       h("label", { class: "field" }, h("span", { class: "dim small" }, "Where it is"),
         h("select", { onchange: (e) => this.assign(p, e.target, used) },
           h("option", { value: "", selected: !p.role }, "Not assigned"),
           Object.entries(PLACES).map(([role, name]) => h("option", { value: role, selected: p.role === role },
             used.has(role) && p.role !== role ? `${name} (in use)` : name)))),
+      h("div", { class: "row spread" }, h("span", { class: "dim small num" }, `Offset ${signed(p.offsetF)}`),
+        h("button", { class: "small", "aria-label": `Change the offset of probe ${p.rom}`, onclick: (e) => this.offset(p, e.currentTarget) }, "Change offset")),
       h("details", {}, h("summary", { class: "dim small" }, errors ? `${errors} reading problems, address, and raw value` : "Address and raw value"),
         h("dl", { class: "facts small num" },
-          [["Address", p.rom], ["Raw reading", temp(p.rawF, 2)], ["Good readings", p.accepted], ["No reply", p.noReply],
+          [["Address", p.rom], ["Raw reading", temp(p.rawF, 2)], ["Offset", signed(p.offsetF)], ["Good readings", p.accepted], ["No reply", p.noReply],
             ["Damaged", p.corrupt], ["Sudden jumps", p.jumps], ["Lost trust", p.stale], ["Last problem", p.lastProblem || "none"]]
             .map(([k, v]) => [h("dt", {}, k), h("dd", {}, String(v))]))));
+  },
+
+  async offset(p, button) {
+    const result = h("p", { class: "num" });
+    const input = h("input", { type: "number", min: -10, max: 10, step: 0.1, required: true, value: p.offsetF.toFixed(1), oninput: () => update() });
+    const update = () => {
+      result.textContent = p.rawF === null ? "This probe has no reading right now."
+        : `The probe says ${temp(p.rawF, 1)}. With this offset it counts as ${input.value === "" ? "--" : temp(p.rawF + Number(input.value), 1)}.`;
+    };
+    update();
+    if (!await ask({
+      title: "Probe offset", yes: "Next",
+      body: [
+        h("p", { class: "dim small" }, "Added to every reading from this probe, wherever it's used. Use a minus number if the probe reads high."),
+        h("label", { class: "field" }, h("span", {}, "Offset in °F, from -10 to 10"), input), result],
+    })) return;
+    const offsetF = Number(input.value);
+    if (offsetF === p.offsetF) return;
+    if (!await ask({
+      title: `Change the offset to ${signed(offsetF)}?`, yes: "Change it", danger: true,
+      body: [
+        h("p", {}, p.rawF === null ? `${PLACES[p.role] || "This probe"} has no reading right now. The offset was ${signed(p.offsetF)}.`
+          : `${PLACES[p.role] || "This probe"} will go from ${temp(p.rawF + p.offsetF, 1)} to ${temp(p.rawF + offsetF, 1)}.`),
+        h("p", {}, h("strong", {}, "A wrong offset can damage the batteries. "), "Heating and the high-temperature shutoffs go by the corrected temperature:"),
+        h("ul", {},
+          h("li", {}, "Corrected too low: plates and batteries can get hotter than their limits before heating stops."),
+          h("li", {}, "Corrected too high: heating can stop early or never start, and batteries can be too cold to charge.")),
+        h("p", {}, "Only use an offset you measured, for example in ice water (32°)."),
+      ],
+    })) return;
+    await doing(button, () => put(`/api/sensors/${p.rom}`, { offsetF }), "Offset saved");
+    await this.load();
+  },
+
+  async remove(p, button) {
+    if (!await ask({
+      title: "Remove this probe?", yes: "Remove it", danger: true,
+      body: [
+        h("p", {}, `${p.role ? `${PLACES[p.role]} will have no probe. ` : ""}${p.offsetF ? "Its offset is erased too. " : ""}If the probe is only unplugged or has a bad connection, keep it: it starts working again by itself once it's fixed.`),
+        h("p", { class: "dim small" }, `Address ${p.rom}. To add it back, connect it and press "Look for probes".`),
+      ],
+    })) return;
+    await doing(button, () => post(`/api/sensors/${p.rom}/remove`), "Probe removed");
+    await this.load();
   },
 
   async assign(p, select, used) {

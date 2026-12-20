@@ -164,6 +164,7 @@ One bad read never turns a heater off by itself. A bad read is thrown away, and 
 | Reject | Throw away a read that is NaN, −127 °C (disconnected), fails its CRC, or is outside −40 to 185 °F. Also throw away 85 °C (185 °F), the value a DS18B20 reports right after a power glitch, unless the last good value was close to it. Retry a rejected read once right away. |
 | Spike check | A read that jumps more than `spikeLimit` from the last good value (10 °F for battery and air sensors, 20 °F for plate sensors) is held, not used. It's accepted if the next read agrees with it, so a real fast change gets through a few seconds late. |
 | Smooth | Control uses the average of the last 3 accepted reads. |
+| Offset | Each probe can have a correction of up to ±10 °F, set on the Probes page and added after the steps above. It's saved by ROM address, so it follows the probe to any role. Control, safety limits, logs, and `/metrics` all use the corrected value. The page explains the risk and asks before saving. The limit keeps a mistyped offset from hiding a really hot plate. |
 | Fresh | A value stays fresh for `staleAfter` after its last accepted read: 30 s for battery and air sensors, 15 s for plate sensors. Batteries change slowly. A plate changes faster, but the thermal switches are the backstop. |
 | Stale | A stale value is never used for control. The zone falls back as described in [Probe failures and follow mode](#probe-failures-and-follow-mode), and turns off if there's no valid fallback. |
 | Fault | A sensor stale for 2 minutes is reported as a sensor fault and sounds the warning alarm. A short dropout only shows as stale. |
@@ -388,7 +389,7 @@ Each time the controller's own network starts, it first looks around for about 2
 
 ### Settings backup
 
-- **Download** saves every setting, zone name, sensor assignment, and shunt entry to one JSON file.
+- **Download** saves every setting, zone name, sensor assignment, probe offset, and shunt entry to one JSON file.
 - **Restore** loads that file. It shows what will change and asks before applying. Every value is checked against the hard limits; any that fail are listed and left unchanged.
 - **Left out:** WiFi names, all passwords, and the global mode.
 - **Versions:** the file records the firmware version. Settings missing from an older file keep their current values.
@@ -471,8 +472,9 @@ Every call is refused until the controller network's password is set (see [First
 | PUT | `/api/config` | `{"settings": {"heatOn": 41}, "zoneNames": [...4]}`, either part optional. If any value is refused, nothing changes. |
 | GET | `/api/diagnostics` | Memory, how busy the main loop is, how long answers take, and WiFi drops |
 | GET | `/api/sensors` | Every probe: ROM address, role, raw and smoothed readings, age, and error counts |
-| PUT | `/api/sensors/{rom}` | `{"role": "p1"}`: assign a place (`p1`–`p4`, `b1`–`b8`, `airA`, `airB`) |
+| PUT | `/api/sensors/{rom}` | `{"role": "p1"}`: assign a place (`p1`–`p4`, `b1`–`b8`, `airA`, `airB`), or `""` for none. `{"offsetF": -1.5}`: set the probe's correction, from -10 to 10. Send one or the other. |
 | POST | `/api/sensors/scan` | Look for probes again |
+| POST | `/api/sensors/{rom}/remove` | Take a probe off the list free its place, and erase its offset. Refused while it's answering or a heater is on. Probes are never removed automatically. |
 | GET | `/api/backup` | Download the settings backup |
 | POST | `/api/restore` | `{"backup": {...}, "apply": false}`: check (`false`) or apply (`true`) a backup |
 | POST | `/api/mode` | `{"mode": "auto"}`, `heat-off`, or `all-off` |

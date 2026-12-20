@@ -28,6 +28,20 @@ static void test_probe_needs_three_good_reads() {
   TEST_ASSERT_FLOAT_WITHIN(0.01, 20, f.value());
 }
 
+static void test_offset_corrects_the_value_but_not_the_checks() {
+  ProbeFilter f;
+  f.setOffset(-3);
+  TEST_ASSERT_TRUE(isnan(f.value()));
+  uint32_t now = feed(f, 20, 3, 0);
+  TEST_ASSERT_FLOAT_WITHIN(0.01, 17, f.value());
+  // The power-on value is still recognized, and a new offset isn't a sudden jump.
+  TEST_ASSERT_TRUE(f.sample(85, now) == ReadResult::PowerOnValue);
+  f.setOffset(5);
+  TEST_ASSERT_FLOAT_WITHIN(0.01, 25, f.value());
+  TEST_ASSERT_TRUE(f.sample(20, now + 2000) == ReadResult::Accepted);
+  TEST_ASSERT_EQUAL(0, f.counts().spikes);
+}
+
 static void test_one_bad_read_changes_nothing() {
   ProbeFilter f;
   uint32_t now = feed(f, 20, 3, 0);
@@ -282,6 +296,7 @@ static void test_shunt_capacity() {
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_probe_needs_three_good_reads);
+  RUN_TEST(test_offset_corrects_the_value_but_not_the_checks);
   RUN_TEST(test_one_bad_read_changes_nothing);
   RUN_TEST(test_silent_probe_goes_stale_and_must_recover);
   RUN_TEST(test_recovery_reads_must_be_in_a_row);

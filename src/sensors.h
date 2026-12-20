@@ -39,6 +39,13 @@ Probe* forRole(uint8_t role);
 bool assign(uint8_t index, uint8_t role);
 // By address, for a probe that may not be connected right now.
 bool assignRom(const uint8_t rom[8], uint8_t role);
+// Takes a probe off the list and clears its saved place and offset. Indexes after it move down by one.
+// One that's still connected comes back at the next scan.
+bool remove(uint8_t index);
+// Saves a correction for a probe that reads high or low. It belongs to the address, so it
+// follows the probe to any place. False if it's over PROBE_OFFSET_MAX_C or can't be saved.
+bool setOffset(const uint8_t rom[8], float c);
+float savedOffset(const uint8_t rom[8]);
 
 const char* roleName(uint8_t role);
 uint8_t roleFromName(const char* name);  // UNASSIGNED if unknown

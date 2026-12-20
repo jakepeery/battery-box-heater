@@ -36,12 +36,18 @@ Probe* findByRom(const uint8_t rom[8]) {
   return nullptr;
 }
 
+// The family byte is always the same and the last byte is a checksum, so the six between are enough.
+void offsetKey(const uint8_t rom[8], char out[13]) {
+  for (uint8_t i = 0; i < 6; i++) snprintf(out + i * 2, 3, "%02X", rom[i + 1]);
+}
+
 Probe* addProbe(const uint8_t rom[8], uint8_t bus) {
   if (probeCount >= MAX_PROBES) return nullptr;
   Probe& p = probes[probeCount++];
   p = Probe();
   memcpy(p.rom, rom, 8);
   p.bus = bus;
+  p.filter.setOffset(savedOffset(rom));
   return &p;
 }
 
@@ -234,6 +240,38 @@ bool assignRom(const uint8_t rom[8], uint8_t role) {
   Probe* p = findByRom(rom);
   if (!p) p = addProbe(rom, expectedBus(role));
   return p && assign(p - probes, role);
+}
+
+bool remove(uint8_t index) {
+  if (index >= probeCount) return false;
+  if (probes[index].role != UNASSIGNED && !assign(index, UNASSIGNED)) return false;
+  if (!setOffset(probes[index].rom, 0)) return false;
+  for (uint8_t i = index; i + 1 < probeCount; i++) probes[i] = probes[i + 1];
+  probeCount--;
+  return true;
+}
+
+float savedOffset(const uint8_t rom[8]) {
+  Preferences prefs;
+  if (!prefs.begin("probes", false)) return 0;
+  char key[13];
+  offsetKey(rom, key);
+  const float c = prefs.isKey(key) ? prefs.getFloat(key, 0) : 0;
+  prefs.end();
+  return fabsf(c) <= PROBE_OFFSET_MAX_C ? c : 0;  // false for NaN too
+}
+
+bool setOffset(const uint8_t rom[8], float c) {
+  if (!(fabsf(c) <= PROBE_OFFSET_MAX_C)) return false;
+  Preferences prefs;
+  if (!prefs.begin("probes", false)) return false;
+  char key[13];
+  offsetKey(rom, key);
+  const bool ok = c != 0 ? prefs.putFloat(key, c) == sizeof c : !prefs.isKey(key) || prefs.remove(key);
+  prefs.end();
+  if (!ok) return false;
+  if (Probe* p = findByRom(rom)) p->filter.setOffset(c);
+  return true;
 }
 
 const char* roleName(uint8_t role) { return role < ROLE_COUNT ? ROLE_NAMES[role] : "-"; }
