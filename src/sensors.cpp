@@ -21,6 +21,11 @@ constexpr uint8_t MAX_SEARCHES = 40;  // a noisy line could otherwise keep a sca
 OneWire buses[2] = {OneWire(PIN_BUS_A), OneWire(PIN_BUS_B)};
 Probe probes[MAX_PROBES];
 uint8_t probeCount = 0;
+// Every probe found, with its bus, is saved under this key, so a silent one stays listed after
+// a restart until it's removed. Written only when the list changes.
+constexpr char KNOWN_KEY[] = "known";
+constexpr uint8_t KNOWN_SIZE = 9;  // address, then bus
+bool listChanged = false;
 
 bool converting = false;
 uint32_t convertStartedAt = 0;
@@ -48,7 +53,44 @@ Probe* addProbe(const uint8_t rom[8], uint8_t bus) {
   memcpy(p.rom, rom, 8);
   p.bus = bus;
   p.filter.setOffset(savedOffset(rom));
+  listChanged = true;
   return &p;
+}
+
+bool validRom(const uint8_t rom[8]) { return rom[0] == DS18B20_FAMILY && OneWire::crc8(rom, 7) == rom[7]; }
+
+// Run before the first scan, so the list keeps its order.
+void loadKnown() {
+  Preferences prefs;
+  if (!prefs.begin("probes", false)) return;
+  uint8_t data[MAX_PROBES * KNOWN_SIZE];
+  const size_t length = prefs.isKey(KNOWN_KEY) ? prefs.getBytes(KNOWN_KEY, data, sizeof data) : 0;
+  prefs.end();
+  for (size_t at = 0; at + KNOWN_SIZE <= length; at += KNOWN_SIZE) {
+    const uint8_t* rom = data + at;
+    if (!validRom(rom) || data[at + 8] > 1) {
+      Serial.println("[Sensors] a saved probe address is damaged, ignoring it");
+      continue;
+    }
+    if (!findByRom(rom)) addProbe(rom, data[at + 8]);
+  }
+  listChanged = false;
+}
+
+void saveKnownIfChanged() {
+  if (!listChanged) return;
+  Preferences prefs;
+  if (!prefs.begin("probes", false)) return;
+  uint8_t data[MAX_PROBES * KNOWN_SIZE];
+  for (uint8_t i = 0; i < probeCount; i++) {
+    memcpy(data + i * KNOWN_SIZE, probes[i].rom, 8);
+    data[i * KNOWN_SIZE + 8] = probes[i].bus;
+  }
+  const size_t length = probeCount * KNOWN_SIZE;
+  const bool ok = length ? prefs.putBytes(KNOWN_KEY, data, length) == length : !prefs.isKey(KNOWN_KEY) || prefs.remove(KNOWN_KEY);
+  prefs.end();
+  if (ok) listChanged = false;  // otherwise it tries again next time
+  else Serial.println("[Sensors] couldn't save the probe list");
 }
 
 void setRole(Probe& p, uint8_t role) {
@@ -71,7 +113,7 @@ void loadAssignments() {
   for (uint8_t role = 0; role < ROLE_COUNT; role++) {
     uint8_t rom[8];
     if (!prefs.isKey(ROLE_NAMES[role]) || prefs.getBytes(ROLE_NAMES[role], rom, 8) != 8) continue;
-    if (OneWire::crc8(rom, 7) != rom[7]) {
+    if (!validRom(rom)) {
       Serial.printf("[Sensors] saved address for %s is damaged, ignoring it\n", ROLE_NAMES[role]);
       continue;
     }
@@ -160,6 +202,7 @@ void scanBus(uint8_t b) {
       Serial.println("[Sensors] too many probes, ignoring the rest");
       break;
     }
+    if (p->bus != b) listChanged = true;
     p->bus = b;
     p->found = true;
     found++;
@@ -175,8 +218,10 @@ void scanBus(uint8_t b) {
 }  // namespace
 
 void begin() {
+  loadKnown();
   scan();
   loadAssignments();
+  saveKnownIfChanged();  // covers assigned probes saved before the list existed
 }
 
 void scan() {
@@ -184,6 +229,7 @@ void scan() {
   for (uint8_t i = 0; i < probeCount; i++) probes[i].found = false;
   scanBus(0);
   scanBus(1);
+  saveKnownIfChanged();
 }
 
 void poll(uint32_t now) {
@@ -239,7 +285,9 @@ bool assignRom(const uint8_t rom[8], uint8_t role) {
   if (role >= ROLE_COUNT) return false;
   Probe* p = findByRom(rom);
   if (!p) p = addProbe(rom, expectedBus(role));
-  return p && assign(p - probes, role);
+  if (!p) return false;
+  saveKnownIfChanged();
+  return assign(p - probes, role);
 }
 
 bool remove(uint8_t index) {
@@ -248,6 +296,8 @@ bool remove(uint8_t index) {
   if (!setOffset(probes[index].rom, 0)) return false;
   for (uint8_t i = index; i + 1 < probeCount; i++) probes[i] = probes[i + 1];
   probeCount--;
+  listChanged = true;
+  saveKnownIfChanged();
   return true;
 }
 
@@ -294,7 +344,7 @@ bool romFromText(const char* text, uint8_t rom[8]) {
     if (!isxdigit(pair[0]) || !isxdigit(pair[1])) return false;
     rom[i] = strtoul(pair, nullptr, 16);
   }
-  return rom[0] == DS18B20_FAMILY && OneWire::crc8(rom, 7) == rom[7];
+  return validRom(rom);
 }
 
 void fillZoneTemps(ZoneTemps zones[ZONE_COUNT], uint32_t now) {

@@ -458,7 +458,7 @@ Startup and display behavior:
 | Power | Live W/A by category; stacked graph (6 h to 1 y); totals for today, yesterday, 7 days, 30 days, and since reset (Ah and Wh); per-zone table. |
 | Settings | Every adjustable setting, with its default and allowed range (see [Settings](#settings)), grouped as heating, drain limit, fans, alarms, probe checks, power estimate, and testing. Zone names and whether each zone is used are here too, so a zone can't be turned off by accident from Home. |
 | Events | The event log. |
-| Probes | Every probe found on each bus: address, raw reading, smoothed reading, age, and error counts. Assign each one a role and zone. Hold a probe in your hand and the one warming fastest is marked. Probes that aren't assigned, and assigned ones that are missing, are highlighted. |
+| Probes | Every probe found on each bus: address, raw reading, smoothed reading, age, and error counts. Assign each one a role and zone. Hold a probe in your hand and the one warming fastest is marked. Probes that aren't assigned, and ones that are missing, are highlighted. Every probe found is saved, assigned or not, so one that stops answering stays listed after a restart until it's removed. |
 | Test | Switch any output by hand (see [Manual output test](#manual-output-test)), next to live raw readings and the shunt's last reply. |
 | System | Trailer network, WiFi mode, controller network name and password, firmware upload, settings backup and restore, reboot, factory reset, and diagnostics. |
 
@@ -475,7 +475,7 @@ Every call is refused until the controller network's password is set (see [First
 | GET | `/api/sensors` | Every probe: ROM address, role, raw and smoothed readings, age, and error counts |
 | PUT | `/api/sensors/{rom}` | `{"role": "p1"}`: assign a place (`p1`–`p4`, `b1`–`b8`, `airA`, `airB`), or `""` for none. `{"offsetF": -1.5}`: set the probe's correction, from -10 to 10. Send one or the other. |
 | POST | `/api/sensors/scan` | Look for probes again |
-| POST | `/api/sensors/{rom}/remove` | Take a probe off the list free its place, and erase its offset. Refused while it's answering or a heater is on. Probes are never removed automatically. |
+| POST | `/api/sensors/{rom}/remove` | Take a probe off the list, free its place, and erase its offset. Refused while it's answering or a heater is on. Probes are never removed automatically. |
 | GET | `/api/backup` | Download the settings backup |
 | POST | `/api/restore` | `{"backup": {...}, "apply": false}`: check (`false`) or apply (`true`) a backup |
 | POST | `/api/mode` | `{"mode": "auto"}`, `heat-off`, or `all-off` |

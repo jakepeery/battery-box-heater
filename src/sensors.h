@@ -26,7 +26,8 @@ struct Probe {
 };
 
 void begin();
-// Finds probes. Keeps the history of any it already knows. Takes about 0.2 s.
+// Finds probes. Keeps the history of any it already knows. Every probe found is saved and
+// stays on the list, answering or not, until it's removed. Takes about 0.2 s.
 void scan();
 // Call every loop. Starts a conversion every 2 s and reads the results.
 void poll(uint32_t now);
