@@ -831,6 +831,9 @@ void handlePost(AsyncWebServerRequest* r, const String& path, JsonObject body) {
   } else if (path == "/api/sensors/scan") {
     if (outputs::anyZoneOn()) return fail(r, 409, "A heater is on. Turn heating off before looking for probes");
     sensors::scan();
+  } else if (path == "/api/sensors/reset-counts") {
+    sensors::resetCounts();
+    events::add("Probe reading counts reset");
   } else if (path == "/api/outputs/stop") {
     outputs::stopAll("stopped by hand");
   } else if (path == "/api/alerts/silence") {

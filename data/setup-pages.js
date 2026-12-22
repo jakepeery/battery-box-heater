@@ -11,9 +11,14 @@ pages.probes = {
     this.cards = h("div", { class: "grid2" });
     root.append(
       h("div", { class: "row spread" }, h("h1", {}, "Probes"),
-        h("button", {
-          onclick: (e) => doing(e.currentTarget, async () => { await post("/api/sensors/scan"); await this.load(); }, "Finished looking for probes"),
-        }, "Look for probes")),
+        h("div", { class: "row" },
+          h("button", {
+            title: "Sets every probe's reading problems and good readings back to zero, as a restart does",
+            onclick: (e) => doing(e.currentTarget, async () => { await post("/api/sensors/reset-counts"); await this.load(); }, "Counts reset"),
+          }, "Reset counts"),
+          h("button", {
+            onclick: (e) => doing(e.currentTarget, async () => { await post("/api/sensors/scan"); await this.load(); }, "Finished looking for probes"),
+          }, "Look for probes"))),
       h("p", { class: "dim" }, "To find out which probe is which, hold one in your hand. The one that's warming fastest is marked. Then choose where it belongs."),
       this.summary, this.cards);
     this.load();

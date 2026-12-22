@@ -47,6 +47,8 @@ bool remove(uint8_t index);
 // follows the probe to any place. False if it's over PROBE_OFFSET_MAX_C or can't be saved.
 bool setOffset(const uint8_t rom[8], float c);
 float savedOffset(const uint8_t rom[8]);
+// Zeroes every probe's reading counts and last problem, as a restart does. Readings carry on.
+void resetCounts();
 
 const char* roleName(uint8_t role);
 uint8_t roleFromName(const char* name);  // UNASSIGNED if unknown

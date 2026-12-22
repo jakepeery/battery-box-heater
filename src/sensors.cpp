@@ -324,6 +324,16 @@ bool setOffset(const uint8_t rom[8], float c) {
   return true;
 }
 
+void resetCounts() {
+  for (uint8_t i = 0; i < probeCount; i++) {
+    Probe& p = probes[i];
+    p.noReply = 0;
+    p.corrupt = 0;
+    p.lastProblem = "";
+    p.filter.resetCounts();
+  }
+}
+
 const char* roleName(uint8_t role) { return role < ROLE_COUNT ? ROLE_NAMES[role] : "-"; }
 
 uint8_t roleFromName(const char* name) {

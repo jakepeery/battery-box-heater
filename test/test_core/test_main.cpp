@@ -42,6 +42,18 @@ static void test_offset_corrects_the_value_but_not_the_checks() {
   TEST_ASSERT_EQUAL(0, f.counts().spikes);
 }
 
+static void test_reset_counts_keeps_the_reading() {
+  ProbeFilter f;
+  uint32_t now = feed(f, 20, 3, 0);
+  f.sample(40, now);  // held as a spike
+  TEST_ASSERT_EQUAL(1, f.counts().spikes);
+  f.resetCounts();
+  TEST_ASSERT_EQUAL(0, f.counts().spikes);
+  TEST_ASSERT_EQUAL(0, f.counts().accepted);
+  TEST_ASSERT_TRUE(f.usable(now));
+  TEST_ASSERT_FLOAT_WITHIN(0.01, 20, f.value());
+}
+
 static void test_one_bad_read_changes_nothing() {
   ProbeFilter f;
   uint32_t now = feed(f, 20, 3, 0);
@@ -296,6 +308,7 @@ static void test_shunt_capacity() {
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_probe_needs_three_good_reads);
+  RUN_TEST(test_reset_counts_keeps_the_reading);
   RUN_TEST(test_offset_corrects_the_value_but_not_the_checks);
   RUN_TEST(test_one_bad_read_changes_nothing);
   RUN_TEST(test_silent_probe_goes_stale_and_must_recover);

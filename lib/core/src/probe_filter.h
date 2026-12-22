@@ -41,6 +41,8 @@ class ProbeFilter {
   float lastGood() const { return lastGood_; }
   uint32_t ageMs(uint32_t now) const { return now - lastGoodAt_; }
   const Counts& counts() const { return counts_; }
+  // For troubleshooting. Readings and trust are left alone.
+  void resetCounts() { counts_ = Counts(); }
 
  private:
   void accept(float c, uint32_t now);

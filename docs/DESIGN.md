@@ -170,7 +170,7 @@ One bad read never turns a heater off by itself. A bad read is thrown away, and 
 | Fault | A sensor stale for 2 minutes is reported as a sensor fault and sounds the warning alarm. A short dropout only shows as stale. |
 | Recover | After going stale, a sensor needs 3 accepted reads in a row before control uses it again. The alert stays listed until you clear it. |
 | Stuck | A sensor whose reading hasn't changed at all in 6 hours is reported as a warning. A real DS18B20 reading jitters by about 0.1 °F. |
-| Count | Each sensor keeps counts of rejected reads, spikes, and stale events since boot, shown on the Probes page, in `/api/sensors`, and in `/metrics`. A flaky probe or splice shows up as a rising count well before it causes a fault. |
+| Count | Each sensor keeps counts of rejected reads, spikes, and stale events since boot, or since "Reset counts" on the Probes page, shown on the Probes page, in `/api/sensors`, and in `/metrics`. A flaky probe or splice shows up as a rising count well before it causes a fault. |
 
 ### Heater safety (per zone)
 
@@ -475,6 +475,7 @@ Every call is refused until the controller network's password is set (see [First
 | GET | `/api/sensors` | Every probe: ROM address, role, raw and smoothed readings, age, and error counts |
 | PUT | `/api/sensors/{rom}` | `{"role": "p1"}`: assign a place (`p1`–`p4`, `b1`–`b8`, `airA`, `airB`), or `""` for none. `{"offsetF": -1.5}`: set the probe's correction, from -10 to 10. Send one or the other. |
 | POST | `/api/sensors/scan` | Look for probes again |
+| POST | `/api/sensors/reset-counts` | Zero every probe's reading counts and last problem, as a restart does. Readings and heating carry on. |
 | POST | `/api/sensors/{rom}/remove` | Take a probe off the list, free its place, and erase its offset. Refused while it's answering or a heater is on. Probes are never removed automatically. |
 | GET | `/api/backup` | Download the settings backup |
 | POST | `/api/restore` | `{"backup": {...}, "apply": false}`: check (`false`) or apply (`true`) a backup |
