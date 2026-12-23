@@ -23,6 +23,8 @@ struct Record {
 void begin();
 void tick(float volts, uint32_t elapsedMs, uint32_t now);
 void save();  // hourly, and before a planned restart
+// Only the last 24 hours of heater use, which the drain limit needs. For erasing the history.
+void save24h();
 
 float ampsNow(uint8_t load);
 float voltsNow();

@@ -404,7 +404,7 @@ Use the System page, or the ESP32's BOOT button:
 2. When the OLED asks, let go, then press BOOT once within 10 s to confirm. Doing nothing cancels.
 
 - **What happens:** all outputs turn off, then every setting, sensor assignment, WiFi detail, and password is erased and the controller restarts into first-time setup. Nothing heats until it's set up again.
-- **Kept:** the firmware, temperature log, event log, and energy totals.
+- **Kept:** the firmware, temperature log, event log, and energy totals. To erase those and keep the settings, use **Erase history** on the System page.
 - **Why two steps:** a computer connected over USB can hold the BOOT line low, and that mustn't erase anything.
 - **Don't hold BOOT while pressing EN or applying power.** That puts the ESP32 in its USB flashing mode. If it happens, press EN alone.
 - A short press still silences the active alerts. EN only restarts the chip, so the firmware can't use it.
@@ -460,7 +460,7 @@ Startup and display behavior:
 | Events | The event log. |
 | Probes | Every probe found on each bus: address, raw reading, smoothed reading, age, and error counts. Assign each one a role and zone. Hold a probe in your hand and the one warming fastest is marked. Probes that aren't assigned, and ones that are missing, are highlighted. Every probe found is saved, assigned or not, so one that stops answering stays listed after a restart until it's removed. |
 | Test | Switch any output by hand (see [Manual output test](#manual-output-test)), next to live raw readings and the shunt's last reply. |
-| System | Trailer network, WiFi mode, controller network name and password, firmware upload, settings backup and restore, reboot, factory reset, and diagnostics. |
+| System | Trailer network, WiFi mode, controller network name and password, firmware upload, settings backup and restore, reboot, erase history, factory reset, and diagnostics. |
 
 ## API
 
@@ -500,6 +500,7 @@ Every call is refused until the controller network's password is set (see [First
 | POST | `/api/update?part=firmware\|ui` | Upload `firmware.bin` or `littlefs.bin`, as a form with the header `X-Battery-Heater: 1` |
 | POST | `/api/restart` | Restart |
 | POST | `/api/factory-reset` | `{"confirm": "ERASE"}` |
+| POST | `/api/recordings/erase` | `{"confirm": "ERASE"}`. Erases the temperature log, energy, and events, then restarts. Keeps the settings and the last 24 hours of heater use, which the drain limit counts |
 | GET | `/metrics` | Prometheus text: temperatures, states, shunt readings, sensor error counts, and lifetime energy counters |
 
 Zabbix can poll `/api/status` with an HTTP agent item and JSONPath preprocessing.

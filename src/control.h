@@ -33,5 +33,7 @@ bool updating();
 void restartSoon(const char* reason);
 // Erases the settings, probe places, WiFi details, and passwords, then restarts.
 void factoryReset(const char* from);
+// Erases the temperature log, energy, and events, then restarts. Keeps the settings.
+void eraseHistory(const char* from);
 
 }  // namespace control

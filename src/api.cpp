@@ -850,6 +850,11 @@ void handlePost(AsyncWebServerRequest* r, const String& path, JsonObject body) {
       return fail(r, 400, "Send {\"confirm\": \"ERASE\"} to erase the settings");
     }
     control::factoryReset("factory reset from the web page");
+  } else if (path == "/api/recordings/erase") {
+    if (strcmp(body["confirm"] | "", "ERASE") != 0) {
+      return fail(r, 400, "Send {\"confirm\": \"ERASE\"} to erase the history");
+    }
+    control::eraseHistory("erasing the history, from the web page");
   } else {
     return fail(r, 404, NOT_FOUND);
   }

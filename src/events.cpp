@@ -2,6 +2,8 @@
 
 #include <LittleFS.h>
 
+#include <vector>
+
 #include "wall_clock.h"
 
 namespace events {
@@ -24,6 +26,19 @@ bool storageOk() { return ok; }
 size_t storageUsed() { return used; }
 size_t measureStorage() { return used = ok ? logs.usedBytes() : 0; }
 size_t storageTotal() { return ok ? logs.totalBytes() : 0; }
+
+void eraseAll() {
+  if (!ok) return;
+  std::vector<String> names;  // collected first, so removing doesn't upset the listing
+  File root = logs.open("/");
+  for (String name = root.getNextFileName(); name.length(); name = root.getNextFileName()) names.push_back(name);
+  root.close();
+  for (const String& name : names) {
+    if (!logs.remove(name)) Serial.printf("[Log] could not delete %s\n", name.c_str());
+  }
+  Serial.printf("[Log] erased %u files\n", static_cast<unsigned>(names.size()));
+  measureStorage();
+}
 
 void add(const char* format, ...) {
   char text[160];

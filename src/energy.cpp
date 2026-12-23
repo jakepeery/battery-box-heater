@@ -157,6 +157,13 @@ void save() {
   prefs.end();
 }
 
+void save24h() {
+  Preferences prefs;
+  if (!prefs.begin("energy", false)) return;
+  prefs.putBytes("rolling", &rolling.saved(), sizeof(RollingAh::Saved));
+  prefs.end();
+}
+
 float ampsNow(uint8_t load) { return amps[load]; }
 float voltsNow() { return volts; }
 float heaterAh24() { return rolling.total(); }

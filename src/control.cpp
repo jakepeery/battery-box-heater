@@ -32,6 +32,7 @@ uint32_t lastTickAt = 0;
 bool isUpdating = false;
 bool restartWanted = false;
 bool wipeWanted = false;
+bool eraseWanted = false;
 uint32_t restartAt = 0;
 uint32_t followingSince[ZONE_COUNT] = {};
 
@@ -194,8 +195,19 @@ void finishRestart() {
   } else {
     config::saveNow();
   }
-  energy::save();
-  templog::save();
+  if (eraseWanted) {
+    // Nothing is saved first, so nothing comes back after the erase.
+    events::eraseAll();
+    // The last 24 hours of heating stays: the drain limit counts it.
+    Preferences prefs;
+    if (prefs.begin("energy", false) && prefs.isKey("total")) prefs.remove("total");
+    prefs.end();
+    energy::save24h();
+    events::add("History, energy, and events were erased");
+  } else {
+    energy::save();
+    templog::save();
+  }
   Serial.println("[Boot] restarting");
   Serial.flush();
   ESP.restart();
@@ -318,6 +330,11 @@ void restartSoon(const char* reason) {
 void factoryReset(const char* from) {
   outputs::setLockout(true);
   wipeWanted = true;
+  restartSoon(from);
+}
+
+void eraseHistory(const char* from) {
+  eraseWanted = true;
   restartSoon(from);
 }
 

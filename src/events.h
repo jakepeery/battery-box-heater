@@ -17,5 +17,7 @@ bool storageOk();
 size_t storageUsed();      // as of the last measureStorage()
 size_t measureStorage();   // slow, because it walks all the files
 size_t storageTotal();
+// Deletes every file in the log storage: events, the temperature log, and energy per hour and day.
+void eraseAll();
 
 }  // namespace events

@@ -223,6 +223,7 @@ pages.system = {
       this.trailerForm(), this.ownForm(), this.backup(), this.update(),
       h("section", { class: "card" }, h("h2", {}, "Controller"), this.info,
         h("div", { class: "row" }, h("button", { onclick: () => this.restart() }, "Restart"),
+          h("button", { class: "danger", onclick: () => this.eraseHistory() }, "Erase history"),
           h("button", { class: "danger", onclick: () => this.factoryReset() }, "Factory reset"))),
       h("section", { class: "card" }, h("h2", {}, "Diagnostics"), this.health,
         h("p", { class: "dim small" }, "If reply times are long but the controller's part is short, the delay is in the WiFi. Spare stack is for the main loop and the web server."))));
@@ -413,6 +414,13 @@ pages.system = {
   async restart() {
     if (!await ask({ title: "Restart the controller?", yes: "Restart", body: h("p", {}, "Heating and fans stop for a few seconds.") })) return;
     await doing(null, () => post("/api/restart"), "Restarting...");
+  },
+  async eraseHistory() {
+    if (!await ask({
+      title: "Erase the history?", yes: "Erase history", danger: true, typed: "ERASE",
+      body: h("p", {}, "This erases the temperature and power graphs, the energy for every hour and day, the energy totals, and the event log. Settings, probe places, and WiFi are kept. Heating and fans stop for a few seconds while it restarts."),
+    })) return;
+    await doing(null, () => post("/api/recordings/erase", { confirm: "ERASE" }), "Erasing and restarting...");
   },
   async factoryReset() {
     if (!await ask({
