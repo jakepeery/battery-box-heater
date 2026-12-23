@@ -12,6 +12,7 @@ pages.probes = {
     root.append(
       h("div", { class: "row spread" }, h("h1", {}, "Probes"),
         h("div", { class: "row" },
+          h("button", { onclick: (e) => this.calibrate(e.currentTarget) }, "Calibrate"),
           h("button", {
             title: "Sets every probe's reading problems and good readings back to zero, as a restart does",
             onclick: (e) => doing(e.currentTarget, async () => { await post("/api/sensors/reset-counts"); await this.load(); }, "Counts reset"),
@@ -123,6 +124,120 @@ pages.probes = {
     })) return;
     await doing(button, () => put(`/api/sensors/${p.rom}`, { offsetF }), "Offset saved");
     await this.load();
+  },
+
+  // Works out each probe's offset from a known temperature, such as ice water.
+  async calibrate(button) {
+    let probes;
+    try {
+      ({ probes } = await get("/api/sensors"));
+    } catch (e) {
+      return toast(e.message, true);
+    }
+    const name = (p) => PLACES[p.role] || `Unassigned probe ${p.rom.slice(-4)}`;
+    const answering = probes.filter((p) => p.usedF !== null && p.rawF !== null);
+    if (!answering.length) return toast("No probes are answering", true);
+    const target = h("input", { type: "number", min: -20, max: 150, step: 0.1, required: true, value: 32 });
+    const boxes = answering.map((p) => [p, h("input", { type: "checkbox", checked: true })]);
+    if (!await ask({
+      title: "Calibrate probes", yes: "Start",
+      body: [
+        h("p", {}, "Put the probes in the same water, then wait 2 to 3 minutes. For 32°, use a glass packed with crushed ice and just enough water to fill the gaps. Stir it, and keep the tips in the middle, off the glass."),
+        h("label", { class: "field" }, h("span", {}, "The water's true temperature in °F: 32 for ice water, or what a thermometer you trust reads in the same water"), target),
+        h("p", { class: "dim small" }, "Probes to calibrate:"),
+        boxes.map(([p, box]) => h("label", { class: "check" }, box, `${name(p)} (${temp(p.rawF, 1)} now)`)),
+      ],
+    })) return;
+    const trueF = Number(target.value);
+    const chosen = boxes.filter(([, box]) => box.checked).map(([p]) => p);
+    if (target.value === "" || !(trueF >= -20 && trueF <= 150)) return toast("Enter a temperature from -20 to 150°", true);
+    if (!chosen.length) return toast("Choose at least one probe", true);
+
+    const ready = await this.measure(trueF, chosen, name);
+    if (!ready || !ready.length) return;
+    const changes = ready.filter((r) => r.offset !== r.p.offsetF);
+    if (!changes.length) return toast("Every offset is already right");
+    if (!await ask({
+      title: `Save ${changes.length} offset${changes.length > 1 ? "s" : ""}?`, yes: "Save them", danger: true,
+      body: [
+        h("ul", {}, changes.map((r) => h("li", { class: "num" }, `${name(r.p)}: read ${temp(r.avg, 2)}, offset ${signed(r.p.offsetF)} to ${signed(r.offset)}`))),
+        h("p", {}, h("strong", {}, "A wrong offset can damage the batteries. "), "Heating and the high-temperature shutoffs go by the corrected temperature. Only save these if every probe was really at ", temp(trueF, 1), "."),
+      ],
+    })) return;
+    await doing(button, async () => {
+      const failed = [];
+      for (const r of changes) {
+        try {
+          await put(`/api/sensors/${r.p.rom}`, { offsetF: r.offset });
+        } catch (e) {
+          failed.push(`${name(r.p)}: ${e.message}`);
+        }
+      }
+      if (failed.length) throw new Error(`Not saved. ${failed.join(". ")}`);
+    }, "Offsets saved");
+    await this.load();
+  },
+
+  // Watches the chosen probes until each has 30 s of steady readings. Resolves to the ready ones, or null.
+  measure(trueF, chosen, name) {
+    const WINDOW_MS = 30000, STEADY_F = 0.25;  // the probes step in 0.11° units
+    const d = $("dialog");
+    return new Promise((resolve) => {
+      const samples = new Map(chosen.map((p) => [p.rom, []]));
+      const rows = h("div", { class: "stack" });
+      const next = h("button", { class: "primary", value: "yes", disabled: true }, "Next");
+      let results = [], busy = false;
+      const update = async () => {
+        if (busy) return;
+        busy = true;
+        try {
+          const { probes } = await get("/api/sensors");
+          const now = Date.now();
+          results = chosen.map((c) => {
+            const p = probes.find((x) => x.rom === c.rom);
+            const list = samples.get(c.rom);
+            if (!p || p.usedF === null || p.rawF === null) {
+              list.length = 0;
+              return { p: c, state: "Not answering" };
+            }
+            list.push([now, p.rawF]);
+            while (now - list[0][0] > WINDOW_MS) list.shift();
+            const values = list.map(([, v]) => v);
+            const avg = values.reduce((a, b) => a + b, 0) / values.length;
+            const spread = Math.max(...values) - Math.min(...values);
+            const offset = Math.round((trueF - avg) * 10) / 10 || 0;
+            const waited = now - list[0][0];
+            let state = "";
+            if (waited < WINDOW_MS - 3000 || values.length < 8) state = `Settling, ${Math.round(waited / 1000)} of 30 s`;
+            else if (spread > STEADY_F) state = `Still changing, ${spread.toFixed(2)}° in 30 s`;
+            else if (Math.abs(offset) > 10) state = `Needs ${signed(offset)}, over the 10° limit. Check the water and the probe`;
+            return { p: { ...c, offsetF: p.offsetF }, avg, offset, state };
+          });
+          show(rows, results.map((r) => h("div", { class: "row spread" }, h("span", {}, name(r.p)),
+            h("span", { class: r.state ? "dim small" : "num" }, r.state || `${temp(r.avg, 2)}, offset ${signed(r.offset)}`))));
+          const n = results.filter((r) => !r.state).length;
+          next.disabled = !n;
+          next.textContent = n ? `Next: ${n} of ${chosen.length} ready` : "Next";
+        } catch (e) {
+          if (!e.offline) toast(e.message, true);
+        } finally {
+          busy = false;
+        }
+      };
+      d.replaceChildren(h("form", { method: "dialog", class: "stack" },
+        h("h2", {}, `Measuring at ${temp(trueF, 1)}`),
+        h("p", { class: "dim small" }, "Keep the probes in the water. Each needs 30 seconds of steady readings. A probe that isn't ready when you go on is left as it is."),
+        rows,
+        h("div", { class: "row" }, next, h("button", { value: "no", formnovalidate: true }, "Cancel"))));
+      const timer = setInterval(update, 2000);
+      update();
+      d.returnValue = "no";
+      d.onclose = () => {
+        clearInterval(timer);
+        resolve(d.returnValue === "yes" ? results.filter((r) => !r.state) : null);
+      };
+      d.showModal();
+    });
   },
 
   async remove(p, button) {
