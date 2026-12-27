@@ -283,7 +283,6 @@ pages.test = {
       [80, 85, 90, 95, 100, 105, 110, 115].map((v) => h("option", { value: v, selected: v === this.maxPlate }, `${v}°F`)));
     this.zones = h("div", { class: "stack" });
     this.others = h("div", { class: "stack" });
-    this.shunt = h("section", { class: "card live" });
     root.append(
       h("div", { class: "row spread" }, h("h1", {}, "Test outputs"),
         h("button", { class: "danger", onclick: (e) => doing(e.currentTarget, async () => { await stopTests(); await app.refresh(); }, "All tests stopped") }, "Stop all tests")),
@@ -293,8 +292,7 @@ pages.test = {
         h("label", { class: "field" }, "Stop a zone when its plate reaches", plate))),
       h("div", { class: "grid2" },
         h("section", { class: "card" }, h("h2", {}, "Heaters"), h("p", { class: "dim small" }, "One at a time. A zone needs a working plate probe."), this.zones),
-        h("section", { class: "card" }, h("h2", {}, "Fans, buzzer, and spare"), this.others)),
-      this.shunt);
+        h("section", { class: "card" }, h("h2", {}, "Fans, buzzer, and spare"), this.others)));
   },
 
   live(s) {
@@ -314,12 +312,6 @@ pages.test = {
     };
     show(this.zones, s.outputs.slice(0, 4).map((o, i) => row(o, i)));
     show(this.others, s.outputs.slice(4).map((o, i) => row(o, i + 4)));
-    const b = s.battery;
-    show(this.shunt, h("h2", {}, "Battery shunt"), b.fresh
-      ? h("dl", { class: "facts num" }, [["Voltage", `${fixed(b.volts, 2)} V`], ["Current", `${fixed(b.amps, 2)} A`], ["Charge", b.soc === null ? "not known" : `${b.soc}%`],
-        ["Remaining", `${fixed(b.remainingAh, 1)} Ah`], ["Shunt temperature", temp(b.shuntTempF)], ["Direction code", b.direction]]
-        .map(([k, v]) => [h("dt", {}, k), h("dd", {}, String(v))]))
-      : h("p", { class: "dim" }, "No reply. It needs the RS-485 adapter connected."));
   },
 };
 

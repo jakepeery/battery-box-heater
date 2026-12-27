@@ -15,7 +15,7 @@ One board with the ESP32, all the MOSFETs, and every plug, so the 8 separate mod
 - **Protection:** a fuse for each zone and fan, reverse polarity and surge protection on the 12 V input, and a diode across each fan and buzzer output.
 - **Master cutoff** on the heater supply, so the controller can cut all heater power if a MOSFET fails on. Needs one more ESP32 pin and a firmware change.
 - **Thermal switches stay** in series with every pad. They still work if a MOSFET fails on.
-- **Plugs:** screw terminals sized for the heater wire, and plugs for probe buses A and B (each with its 4.7k resistor), the display, the isolated RS-485 adapter, the fans, and the buzzer.
+- **Plugs:** screw terminals sized for the heater wire, and plugs for probe buses A and B (each with its 4.7k resistor), the display, the fans, and the buzzer.
 - **A status light** for each output.
 
 ## Still to decide

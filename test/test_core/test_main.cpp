@@ -5,7 +5,6 @@
 
 #include "output_test.h"
 #include "probe_filter.h"
-#include "shunt_protocol.h"
 
 void setUp() {}
 void tearDown() {}
@@ -253,58 +252,6 @@ static void test_stop_all() {
   for (uint8_t i = 0; i < OUT_COUNT; i++) TEST_ASSERT_FALSE(b.t.on(i));
 }
 
-// ---- shunt protocol ----
-
-// The example from the KG-F manual.
-static const char* LIVE = ":r50=2,215,2056,200,5408,4592,9437,14353,134,0,0,0,162,30682,\r\n";
-
-static void test_shunt_request() {
-  char buf[32];
-  TEST_ASSERT_EQUAL(13, buildShuntRequest(buf, sizeof buf, 2, ShuntRead::Live));
-  TEST_ASSERT_EQUAL_STRING(":R50=2,2,1,\r\n", buf);
-  TEST_ASSERT_EQUAL(0, buildShuntRequest(buf, 5, 2, ShuntRead::Live));
-}
-
-static void test_shunt_live_reply() {
-  ShuntReply r;
-  ShuntLive v;
-  TEST_ASSERT_TRUE(parseShuntReply(LIVE, r));
-  TEST_ASSERT_TRUE(r.checksumOk);
-  TEST_ASSERT_EQUAL(2, r.address);
-  TEST_ASSERT_TRUE(decodeShuntLive(r, v));
-  TEST_ASSERT_FLOAT_WITHIN(0.001, 20.56, v.volts);
-  TEST_ASSERT_FLOAT_WITHIN(0.001, 2.0, v.amps);
-  TEST_ASSERT_FLOAT_WITHIN(0.001, 5.408, v.remainingAh);
-  TEST_ASSERT_FLOAT_WITHIN(0.001, 34, v.tempC);
-}
-
-static void test_shunt_corrupt_replies_are_refused() {
-  ShuntReply r;
-  ShuntLive v;
-  TEST_ASSERT_TRUE(parseShuntReply(":r50=2,215,2057,200,5408,4592,9437,14353,134,0,0,0,162,30682,", r));
-  TEST_ASSERT_FALSE(r.checksumOk);
-  TEST_ASSERT_FALSE(decodeShuntLive(r, v));
-
-  const char* junk[] = {"", "hello", ":r", ":r50", ":r50=", ":r50=2,215,", ":r50=2,215,20x6,", ":r50=2,215,99999999999999999999,",
-                        ":r50=2,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,"};
-  for (const char* j : junk) TEST_ASSERT_FALSE_MESSAGE(parseShuntReply(j, r), j);
-}
-
-static void test_shunt_capacity() {
-  // 17 settings; index 8 is capacity in tenths of an Ah. 8000 = 800 Ah.
-  int64_t v[17] = {3000, 100, 2000, 2000, 10000, 151, 10, 7, 8000, 120, 90, 101, 0, 0, 2, 12, 13};
-  ShuntReply r;
-  r.function = 51;
-  r.count = 17;
-  r.checksumOk = true;
-  memcpy(r.values, v, sizeof v);
-  float ah = 0;
-  TEST_ASSERT_TRUE(decodeShuntCapacity(r, ah));
-  TEST_ASSERT_FLOAT_WITHIN(0.01, 800, ah);
-  r.checksumOk = false;
-  TEST_ASSERT_FALSE(decodeShuntCapacity(r, ah));
-}
-
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_probe_needs_three_good_reads);
@@ -328,9 +275,5 @@ int main() {
   RUN_TEST(test_only_one_zone_at_a_time);
   RUN_TEST(test_every_test_is_timed);
   RUN_TEST(test_stop_all);
-  RUN_TEST(test_shunt_request);
-  RUN_TEST(test_shunt_live_reply);
-  RUN_TEST(test_shunt_corrupt_replies_are_refused);
-  RUN_TEST(test_shunt_capacity);
   return UNITY_END();
 }

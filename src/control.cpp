@@ -8,7 +8,6 @@
 #include "net.h"
 #include "outputs.h"
 #include "sensors.h"
-#include "shunt.h"
 #include "templog.h"
 #include "wall_clock.h"
 
@@ -140,16 +139,10 @@ void tick(uint32_t now, uint32_t elapsed) {
   const Settings& set = config::settings();
   const config::Mode mode = config::mode();
 
-  BatteryLevel level;
-  float volts = set[BUS_VOLTS];
-  if (shunt::fresh(now)) {
-    level.voltsKnown = true;
-    level.volts = volts = shunt::live().volts;
-    const float soc = shunt::stateOfCharge(now);
-    level.socKnown = !isnan(soc);
-    if (level.socKnown) level.soc = soc;
-  }
-  energy::tick(volts, elapsed, now);
+  // Battery voltage and charge aren't known yet: they'll come from the trailer power monitor
+  // over WiFi (TODO.md). Unknown means the voltage and charge stops are skipped.
+  const BatteryLevel level;
+  energy::tick(set[BUS_VOLTS], elapsed, now);
   drainLimit.tick(energy::heaterAh24(), level, set);
 
   HeaterInputs h;
@@ -186,7 +179,8 @@ void tick(uint32_t now, uint32_t elapsed) {
 void finishRestart() {
   outputs::setLockout(true);
   if (wipeWanted) {
-    // The temperature log, event log, and energy totals are kept on purpose.
+    // The temperature log, event log, and energy totals are kept on purpose. "shunt" holds
+    // what firmware before 0.2.19 saved.
     for (const char* space : {"cfg", "net", "probes", "shunt", "alerts", "clock"}) {
       Preferences prefs;
       if (prefs.begin(space, false)) prefs.clear();
@@ -236,12 +230,6 @@ const HeaterControl& heaters() { return heaterControl; }
 const FanControl& fans() { return fanControl; }
 const DrainLimit& drain() { return drainLimit; }
 const AlertList& alerts() { return alertList; }
-
-float bankAmps() {
-  const ShuntLive& v = shunt::live();
-  const bool charging = v.direction == static_cast<uint8_t>(config::settings()[CHARGE_DIR]);
-  return charging ? v.amps : -v.amps;
-}
 
 void alertText(const Alert& a, char* out, size_t size) {
   const Settings& set = config::settings();

@@ -32,7 +32,7 @@ pages.home = {
         await app.refresh();
       })),
       s.drainStop ? h("p", { class: "bad" }, s.drainStop) : null);
-    show(this.facts, this.battery(s.battery), this.heaterUse(s.power), this.fans(s));
+    show(this.facts, this.coldest(s.zones), this.heaterUse(s.power), this.fans(s));
     show(this.zones, ["A", "B"].map((name, box) => h("div", { class: "box" },
       h("div", { class: "row spread" }, h("h2", {}, `Box ${name}`), h("span", { class: "dim" }, "Air ", h("strong", { class: "num" }, temp(s.airF[box])))),
       [0, 1].map((i) => this.row(s, box * 2 + i)))));
@@ -73,9 +73,12 @@ pages.home = {
 
   fact: (name, value, note, href) => h(href ? "a" : "div", { href }, h("div", { class: "dim small" }, name), h("div", { class: "value num" }, value), h("div", { class: "dim small num" }, note)),
 
-  battery(b) {
-    if (!b.fresh) return this.fact("Battery bank", "--", "No shunt reading", "#battery");
-    return this.fact("Battery bank", percent(b.soc), `${fixed(b.remainingAh, 0)} Ah left`, "#battery");
+  coldest(zones) {
+    let best = null;
+    zones.forEach((z, i) => z.batteriesF.forEach((f, k) => {
+      if (f !== null && f !== undefined && (!best || f < best.f)) best = { f, n: i * 2 + k + 1 };
+    }));
+    return this.fact("Coldest battery", best ? temp(best.f, 1) : "--", best ? `Battery ${best.n}` : "No battery probes", "#temps");
   },
 
   heaterUse(p) {
@@ -128,8 +131,6 @@ pages.home = {
       : charts.legend([...series.map((x) => ({ ...x, line: true, name: x.dashed ? `${x.name} (dotted)` : x.name })), { name: "Heater on", color: "var(--heat)" }]));
   },
 };
-
-const percent = (soc) => (soc === null || soc === undefined ? "--" : `${soc}%`);
 
 // Shared by the two pages with temperature graphs.
 const zoneSeries = (i) => [
@@ -195,65 +196,6 @@ pages.temps = {
   },
 };
 
-// ---- Battery bank, from the shunt ----
-
-pages.battery = {
-  title: "Battery", icon: "battery", range: "24h",
-  build(root) {
-    this.now = h("div", { class: "stack live" });
-    this.graphs = h("div", { class: "grid2" });
-    const picker = rangePicker(["1h", "3h", "6h", "12h", "24h", "48h", "7d", "14d"], this.range, (r) => { this.range = r; this.load(); });
-    root.append(h("h1", {}, "Battery bank"), this.now, h("div", { class: "row" }, picker), this.graphs);
-    this.load();
-  },
-
-  live(s) {
-    const b = s.battery;
-    if (!b.fresh) {
-      show(this.now, h("section", { class: "card" }, h("h2", {}, "The battery shunt isn't answering"),
-        h("p", { class: "dim" }, "Readings appear here once the Junctek shunt is connected through its RS-485 adapter. Heating works without it, but can't stop for low voltage or low charge.")));
-      return;
-    }
-    const still = Math.abs(b.amps) < 0.1;
-    const charging = b.amps > 0;
-    const known = (v) => v !== null && v !== undefined;
-    const room = known(b.capacityAh) ? b.capacityAh - b.remainingAh : null;
-    const hours = still ? null : charging ? (known(room) ? room / b.amps : null) : b.remainingAh / -b.amps;
-    const left = !known(hours) || hours < 0 ? "--" : hours > 240 ? "over 10 days" : duration(hours * 3600);
-    const fact = (name, value) => h("div", {}, h("div", { class: "dim small" }, name), h("div", { class: "value num" }, value));
-    show(this.now, h("section", { class: "card" },
-      h("div", { class: "row spread" }, h("div", { class: "big num" }, percent(b.soc)),
-        h("strong", {}, still ? "No current" : charging ? "Charging" : "Discharging")),
-      known(b.soc) ? h("div", { class: "meter" }, h("div", { style: `width:${Math.min(100, b.soc)}%` })) : null,
-      h("p", { class: "num" }, `${fixed(b.remainingAh, 1)} Ah left${known(b.capacityAh) ? ` of ${fixed(b.capacityAh, 0)} Ah` : ""}`),
-      h("div", { class: "trio roomy" },
-        fact("Voltage", `${fixed(b.volts, 2)} V`), fact("Current", `${fixed(Math.abs(b.amps), 1)} A`), fact("Power", `${fixed(Math.abs(b.volts * b.amps), 0)} W`),
-        fact(charging ? "Full in" : "Empty in", left), fact("Used", `${fixed(b.usedAh, 1)} Ah`), fact("Shunt", temp(b.shuntTempF))),
-      h("p", { class: "dim small" }, "The time is a guess from the current right now. If charging and discharging are swapped, change \"Shunt charging code\" in Settings.")));
-  },
-
-  async load() {
-    const range = this.range;
-    this.graphs.replaceChildren(h("p", { class: "dim" }, "Loading..."));
-    let rows;
-    try {
-      rows = parseCsv(await getText(`/api/temps/history?range=${range}`)).filter((r) => r.volts !== null);
-    } catch (e) {
-      if (range === this.range) this.graphs.replaceChildren(h("p", { class: "bad" }, e.message));
-      return;
-    }
-    if (range !== this.range) return;
-    if (rows.length < 2) {
-      this.graphs.replaceChildren(h("p", { class: "dim" }, "No shunt readings were recorded in this time."));
-      return;
-    }
-    const card = (title, key, unit, digits, least, color) => h("section", { class: "card" }, h("h2", {}, title),
-      charts.lines({ ...span(rows, range), label: title, unit, digits, least, series: [{ key, name: title, color }] }));
-    this.graphs.replaceChildren(card("Charge", "soc", "%", 0, 2, "var(--s3)"), card("Voltage", "volts", " V", 2, 0.1, "var(--s1)"),
-      card("Current (above zero is charging)", "amps", " A", 1, 1, "var(--s2)"));
-  },
-};
-
 // ---- Power ----
 
 const LOADS = [
@@ -269,7 +211,7 @@ pages.power = {
     this.graph = h("div");
     this.totals = h("section", { class: "card" });
     root.append(h("h1", {}, "Power"),
-      h("p", { class: "dim" }, "What this system uses, worked out from how long each part is on. The battery shunt measures everything else too."),
+      h("p", { class: "dim" }, "What this system uses, worked out from how long each part is on. The trailer power monitor measures the whole battery bank."),
       this.now, h("section", { class: "card" }, this.pickers, charts.legend(LOADS), this.graph), this.totals);
     this.load();
   },
@@ -280,7 +222,7 @@ pages.power = {
       h("div", {}, h("div", { class: "dim" }, "Using now"), h("div", { class: "big num" }, `${fixed(p.totalWatts, 1)} W`)),
       h("div", {}, h("div", { class: "dim" }, "Current"), h("div", { class: "big num" }, `${fixed(p.totalAmps, 2)} A`)),
       h("div", {}, h("div", { class: "dim" }, "Heaters, 24 hours"), h("div", { class: "big num" }, `${fixed(p.heaterAh24, 1)} Ah`))),
-    h("p", { class: "dim small" }, s.battery.fresh ? `At ${fixed(p.volts, 2)} V from the battery shunt` : `At an assumed ${fixed(p.volts, 1)} V, because the battery shunt isn't answering`));
+    h("p", { class: "dim small" }, `At an assumed ${fixed(p.volts, 1)} V ("Assumed voltage" in Settings)`));
   },
 
   async load() {

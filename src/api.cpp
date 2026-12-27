@@ -11,7 +11,6 @@
 #include "net.h"
 #include "outputs.h"
 #include "sensors.h"
-#include "shunt.h"
 #include "templog.h"
 #include "version.h"
 #include "wall_clock.h"
@@ -66,21 +65,6 @@ void addWifi(JsonObject o) {
   }
   if (w.lastChange[0]) o["lastChange"] = String(w.lastChange);
   if (w.previous[0]) o["previous"] = String(w.previous);
-}
-
-void addBattery(JsonObject o, uint32_t now) {
-  const bool fresh = shunt::fresh(now);
-  o["fresh"] = fresh;
-  if (!fresh) return;
-  const ShuntLive& v = shunt::live();
-  put(o["volts"], v.volts, 2);
-  put(o["amps"], control::bankAmps(), 2);
-  put(o["soc"], shunt::stateOfCharge(now), 0);
-  put(o["remainingAh"], v.remainingAh, 1);
-  put(o["capacityAh"], shunt::capacity(), 0);
-  put(o["usedAh"], v.usedAh, 1);
-  put(o["shuntTempF"], cToF(v.tempC), 0);
-  o["direction"] = v.direction;
 }
 
 void addAlerts(JsonArray list) {
@@ -138,7 +122,6 @@ void getStatus(AsyncWebServerRequest* r) {
   doc["mode"] = config::modeName(config::mode());
   doc["updating"] = control::updating();
   addWifi(doc["wifi"].to<JsonObject>());
-  addBattery(doc["battery"].to<JsonObject>(), now);
 
   JsonArray zones = doc["zones"].to<JsonArray>();
   for (uint8_t i = 0; i < ZONE_COUNT; i++) {
@@ -353,6 +336,7 @@ Settings readSettings(JsonObject from, JsonArray changes, JsonArray problems) {
     const char* key = kv.key().c_str();
     const Setting s = settingFromKey(key);
     if (s == SETTING_COUNT) {
+      if (strcmp(key, "chargeDir") == 0) continue;  // the shunt's setting, removed in 0.2.19
       note(problems, key, "isn't a setting in this version");
       continue;
     }
@@ -429,7 +413,6 @@ void getBackup(AsyncWebServerRequest* r) {
     sensors::romToText(sensors::at(i).rom, rom);
     put(offsets[String(rom)], sensors::at(i).filter.offset() * 1.8f, 1);
   }
-  doc["shuntAddress"] = shunt::address();
   send(r, 200, doc);
 }
 
@@ -547,7 +530,6 @@ void addUse(JsonObject o, const energy::Use& u) {
 void getPower(AsyncWebServerRequest* r) {
   JsonDocument doc;
   addPowerNow(doc["now"].to<JsonObject>());
-  addBattery(doc["battery"].to<JsonObject>(), millis());
   doc["clockSet"] = wallclock::valid();
   addUse(doc["today"].to<JsonObject>(), energy::lastDays(1));
   addUse(doc["yesterday"].to<JsonObject>(), energy::yesterday());
@@ -708,14 +690,6 @@ void getMetrics(AsyncWebServerRequest* r) {
   out->print("# TYPE battery_heater_alerts_active gauge\n");
   out->printf("battery_heater_alerts_active{level=\"urgent\"} %u\n", urgent);
   out->printf("battery_heater_alerts_active{level=\"warning\"} %u\n", warning);
-  if (shunt::fresh(now)) {
-    out->printf("# TYPE battery_heater_bank_volts gauge\nbattery_heater_bank_volts %.2f\n", shunt::live().volts);
-    out->printf("# TYPE battery_heater_bank_amps gauge\nbattery_heater_bank_amps %.2f\n", control::bankAmps());
-    const float soc = shunt::stateOfCharge(now);
-    if (!isnan(soc)) {
-      out->printf("# TYPE battery_heater_bank_charge_percent gauge\nbattery_heater_bank_charge_percent %.1f\n", soc);
-    }
-  }
   double ah[energy::LOAD_COUNT], wh[energy::LOAD_COUNT];
   energy::lifetime(ah, wh);
   out->print("# TYPE battery_heater_amp_hours_total counter\n");
@@ -786,15 +760,6 @@ int restore(JsonObject b, bool apply, JsonDocument& result) {
   restoreZones(b["zones"], apply, changes, problems);
   restoreSensors(b["sensors"], apply, changes, problems);
   restoreOffsets(b["probeOffsets"], apply, changes, problems);
-  if (b["shuntAddress"].is<int>()) {
-    const int a = b["shuntAddress"];
-    if (a < 1 || a > 99) {
-      note(problems, "shuntAddress", "must be 1 to 99");
-    } else if (a != shunt::address()) {
-      note(changes, "shuntAddress", String(shunt::address()) + " to " + String(a));
-      if (apply) shunt::setAddress(a);
-    }
-  }
   result["applied"] = apply;
   if (apply) events::add("Settings backup restored: %u changes, %u problems", changes.size(), problems.size());
   return 200;
@@ -815,7 +780,6 @@ void handleGet(AsyncWebServerRequest* r, const String& path) {
   if (path == "/metrics") return getMetrics(r);
   JsonDocument doc;
   if (path == "/api/alerts") addAlerts(doc["alerts"].to<JsonArray>());
-  else if (path == "/api/battery") addBattery(doc.to<JsonObject>(), millis());
   else if (path == "/api/wifi") addWifi(doc.to<JsonObject>());
   else return fail(r, 404, NOT_FOUND);
   send(r, 200, doc);

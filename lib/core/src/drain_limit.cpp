@@ -43,7 +43,7 @@ void DrainLimit::tick(float ah24, const BatteryLevel& level, const Settings& set
   }
   lastAhLimit_ = limit;
 
-  // Without the shunt these two can't be judged, so they don't stop the heat.
+  // Without a battery reading these two can't be judged, so they don't stop the heat.
   if (!level.voltsKnown) {
     active_[LowVolts] = false;
   } else if (level.volts < set[LOW_VOLTS]) {

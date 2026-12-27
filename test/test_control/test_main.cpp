@@ -617,7 +617,7 @@ static void test_voltage_and_charge_limits() {
   v.soc = 34;
   d.tick(0, v, s);
   TEST_ASSERT_TRUE(d.active(DrainLimit::LowCharge));
-  d.tick(0, BatteryLevel(), s);  // shunt stopped answering: carry on heating
+  d.tick(0, BatteryLevel(), s);  // no battery reading: carry on heating
   TEST_ASSERT_NULL(d.stopReason());
 }
 

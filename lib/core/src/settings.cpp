@@ -23,9 +23,9 @@ const SettingInfo SETTINGS[SETTING_COUNT] = {
     {"warmRate", "Night heating", "Warming speed", "How fast the heaters warm the batteries in an hour. Decides how early the morning warm-up starts. Lower starts earlier.", "F", 4, 1, 15, 0.5, false},
 
     {"ahLimit", "Drain limit", "Heater use limit", "Heating stops after using this much in 24 hours. 0 turns the limit off.", "Ah", 150, 10, 500, 5, true},
-    {"lowVolts", "Drain limit", "Low voltage stop", "Heating stops when the battery shunt reads below this.", "V", 12.4, 11.5, 13.4, 0.1, false},
-    {"lowVoltsOk", "Drain limit", "Low voltage resume", "Heating may start again above this.", "V", 13.0, 11.5, 13.4, 0.1, false},
-    {"minSoc", "Drain limit", "Low charge stop", "Heating stops below this state of charge, and resumes 5% above it. 0 turns it off.", "%", 30, 5, 90, 5, true},
+    {"lowVolts", "Drain limit", "Low voltage stop", "Heating stops below this battery voltage. Needs the trailer power monitor, which isn't connected yet, so this is skipped for now.", "V", 12.4, 11.5, 13.4, 0.1, false},
+    {"lowVoltsOk", "Drain limit", "Low voltage resume", "Heating may start again above this battery voltage.", "V", 13.0, 11.5, 13.4, 0.1, false},
+    {"minSoc", "Drain limit", "Low charge stop", "Heating stops below this state of charge, and resumes 5% above it. 0 turns it off. Needs the trailer power monitor, which isn't connected yet, so this is skipped for now.", "%", 30, 5, 90, 5, true},
 
     {"fan1On", "Fans", "Fan 1 on above", "Box air temperature that starts the first fan.", "F", 88, 80, 110, 1, false},
     {"fan2On", "Fans", "Fan 2 on above", "Box air temperature that adds the second fan.", "F", 95, 80, 110, 1, false},
@@ -47,7 +47,7 @@ const SettingInfo SETTINGS[SETTING_COUNT] = {
     {"riseMin", "Probe checks", "Plate must warm by", "A plate that warms less than this at the start of a run isn't heating, or its probe is loose.", "F", 3, 1, 20, 1, false},
     {"riseWindow", "Probe checks", "Plate warming time", "The time that warming has to happen in.", "min", 15, 5, 60, 5, false},
 
-    {"busVolts", "Power estimate", "Assumed voltage", "Used when the battery shunt isn't answering.", "V", 13.2, 10, 15, 0.1, false},
+    {"busVolts", "Power estimate", "Assumed voltage", "The battery voltage used to work out power. The heater doesn't measure it.", "V", 13.2, 10, 15, 0.1, false},
     {"z1Ohms", "Power estimate", "Zone 1 resistance", "Both pads together, measured cold.", "ohm", 2.88, 1, 50, 0.01, false},
     {"z2Ohms", "Power estimate", "Zone 2 resistance", "Both pads together, measured cold.", "ohm", 2.88, 1, 50, 0.01, false},
     {"z3Ohms", "Power estimate", "Zone 3 resistance", "Both pads together, measured cold.", "ohm", 2.88, 1, 50, 0.01, false},
@@ -55,7 +55,6 @@ const SettingInfo SETTINGS[SETTING_COUNT] = {
     {"fan1Amps", "Power estimate", "Fan 1 current", "From the fan's label.", "A", 0.15, 0, 5, 0.01, false},
     {"fan2Amps", "Power estimate", "Fan 2 current", "From the fan's label.", "A", 0.15, 0, 5, 0.01, false},
     {"baseMa", "Power estimate", "Controller current", "What the controller itself uses, all the time.", "mA", 80, 0, 1000, 5, false},
-    {"chargeDir", "Power estimate", "Shunt charging code", "The direction number the shunt reports while charging: 0 or 1.", "", 1, 0, 1, 1, false},
 
     {"testTime", "Testing", "Manual test time", "How long a test runs unless you choose another time.", "min", 5, 0.5, 30, 0.5, false},
 };

@@ -116,15 +116,6 @@ To save everything to a file, run `pio device monitor -p COM4 -f log2file`. Data
 
 The runs to record are listed in the [bring-up plan](DESIGN.md#bring-up-plan). For the runaway test, power the zone directly. Don't use the firmware for it, since its own limits would turn the zone off first.
 
-## Step 5: the battery shunt
-
-This can wait until everything else works.
-
-1. `shunt raw on` shows replies exactly as they arrive.
-2. `shunt` shows the decoded values. Compare them with the Junctek's display.
-3. If there's no reply, check the unit's address on its display, then try `shunt addr 2` or whichever it is. Then try swapping A and B.
-4. Note which direction number shows while charging, and which while discharging.
-
 ## Set up a board over USB
 
 For a new or replacement ESP32. It sets the controller's own WiFi password, joins your WiFi, and restores a settings backup, without a phone. Load the firmware and web pages first. All outputs must be off.

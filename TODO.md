@@ -3,7 +3,8 @@
 Open work for the battery box heater. Add items as they come up, and tick them once done. The design is in [docs/DESIGN.md](docs/DESIGN.md), and the checks before first power are in [docs/WIRING.md](docs/WIRING.md#9-pre-power-checklist).
 
 ## Decide with the owner
-- [ ] Where the heater gets battery charge and voltage. The design reads the Junctek shunt itself over RS-485 (GPIO 16 and 17). The trailer network plan has it read them from the trailer power monitor over WiFi instead. Either way, heating must stay safe without WiFi
+- [x] Where the heater gets battery charge and voltage: from the trailer power monitor over WiFi (decided 2026-12-27). The heater's own shunt reading was removed in 0.2.19
+- [ ] Whether to keep the batteries warm all the time or let them cool at night (night heating). Answer it with the measurement under "Calibration and real testing"
 - [ ] Whether to fit the OLED screen. The board LED now shows the BOOT button reset steps without it
 
 ## Physical setup
@@ -12,18 +13,22 @@ Open work for the battery box heater. Add items as they come up, and tick them o
 - [ ] Confirm the switches on the plates are the 50 °C ones, are normally closed, and are rated for at least 5 A
 - [ ] Confirm the Weize BMS charge cutoff temperature
 - [ ] Check the chargers' and inverters' manuals for the air temperature where they start cutting output, and keep `fan2On` below the lowest one
-- [ ] Confirm with a meter whether the Junctek's Link port and display port share the same A and B wires inside the module
 - [ ] Choose the custom board's details: see "Still to decide" in [docs/BOARD.md](docs/BOARD.md)
 
 ## Calibration and real testing
 - [ ] Calibrate the probes in place
 - [ ] Heating under automatic control, on a cold night
 - [ ] The fans and the buzzer
-- [ ] The battery shunt link, on the real wiring
+- [ ] Measure what heating costs on cold nights. With night heating off (the default), record a few cold nights of the heater's Ah per day (Power page or Zabbix) next to the solar monitor's daily production. If heating is small next to the solar, leave night heating off for good. If it's large, try night heating and compare
 - [ ] Falling back to the previous WiFi network. Only checked in unit tests: the test networks wouldn't let the heater join
 - [ ] Weak WiFi: the transmit signal fades and recovers. On the trailer network it has read both −42 dBm and about −80 dBm, depending on which access point it joined. Watch it once the board is mounted
 
 ## Firmware
+- [ ] Read battery voltage and charge from the trailer power monitor over WiFi:
+  - Add a Settings field for the power monitor's address
+  - Feed the low-voltage (`lowVolts`) and low-charge (`minSoc`) stops, and the power estimate's voltage
+  - A missing or stale reading skips those stops, as now, so a WiFi outage stays harmless
+- [ ] Consider reading the EPEVER solar monitor too, as an override: if the batteries are cold and heating stopped for a drain limit, but the panels are producing well, heat anyway. Otherwise a bank that's both cold and low may never charge again, because the BMS won't accept a charge until the batteries warm up. Decide what "producing well" means, and whether the heaters can run from the panels while the BMS is blocking charge
 - [ ] Reject a reused login code. The web server doesn't check Digest nonces, so someone on the same network could resend a captured login
 - [ ] Apply a new device password to PlatformIO updates without a restart (ArduinoOTA takes its password only once, at start)
 - [ ] Match the setup network's wording to the other trailer boards, once the WiFi fallback work for them settles it

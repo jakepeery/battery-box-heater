@@ -17,8 +17,6 @@ const HeaterControl& heaters();
 const FanControl& fans();
 const DrainLimit& drain();
 const AlertList& alerts();
-// Battery bank current from the shunt. Positive is charging.
-float bankAmps();
 
 // What the alert says to the owner.
 void alertText(const Alert& a, char* out, size_t size);

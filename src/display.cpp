@@ -11,7 +11,6 @@
 #include "outputs.h"
 #include "pins.h"
 #include "sensors.h"
-#include "shunt.h"
 
 namespace display {
 
@@ -66,14 +65,6 @@ void statusPage(uint32_t now) {
     return;
   }
   oled.printf("Mode: %s\n", config::modeName(config::mode()));
-  if (shunt::fresh(now)) {
-    oled.printf("%.2fV %+.1fA", shunt::live().volts, control::bankAmps());
-    const float soc = shunt::stateOfCharge(now);
-    if (!isnan(soc)) oled.printf(" %.0f%%", soc);
-    oled.println();
-  } else {
-    oled.println("Shunt --");
-  }
   uint8_t answering = 0;
   for (uint8_t i = 0; i < sensors::count(); i++) answering += sensors::at(i).filter.usable(now);
   oled.printf("%u probes  %.0fAh/24h\n", answering, energy::heaterAh24());

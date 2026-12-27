@@ -236,10 +236,10 @@ This module's header order is **SDA, SCL, GND, VCC**. Many other SSD1306 modules
    │ 5V   gnd  BUZ  --   free Z1   Z2   Z3   Z4   free free free free free --   │
    │                                                                            │
    │ 3V3  GND  D15  D2   D4   RX2  TX2  D5   D18  D19  D21  RX0  TX0  D22  D23  │
-   │ 3V3  gnd  1W-B --   1W-A SH-R SH-T --   FAN2 FAN1 SDA  --   --   SCL  spare│
+   │ 3V3  gnd  1W-B LED  1W-A free free --   FAN2 FAN1 SDA  --   --   SCL  spare│
    └────────────────────────────────────────────────────────────────────────────┘
    1W-A = 1-wire bus A (box A)   1W-B = 1-wire bus B (box B)   RX2 = GPIO 16   TX2 = GPIO 17
-   SH-R / SH-T = battery shunt receive / transmit   VN = GPIO 39   VP = GPIO 36
+   LED = the DevKit's own LED   VN = GPIO 39   VP = GPIO 36
 ```
 
 | Function | GPIO | Board label | Notes |
@@ -256,9 +256,7 @@ This module's header order is **SDA, SCL, GND, VCC**. Many other SSD1306 modules
 | 1-wire bus B (box B) | 15 | D15 | Existing single-sensor connector, moved off GPIO 4, plus a 4.7k pull-up. Startup-setting pin, safe here (see the decision link in §5). |
 | OLED SDA | 21 | D21 | Existing |
 | OLED SCL | 22 | D22 | Existing |
-| Battery shunt receive | 16 | RX2 | New, from the RS-485 adapter's RO / RXD output |
-| Battery shunt transmit | 17 | TX2 | New, to the RS-485 adapter's DI / TXD input |
-| Free | 32 | D32 | Usable as an output (no connector on the board) |
+| Free | 16, 17, 32 | RX2, TX2, D32 | Usable as outputs (no connector on the board). 16 and 17 read the battery shunt before 0.2.19 |
 | Free (avoid for outputs) | 14 | D14 | Pulses briefly at boot |
 | Free (input only) | 34, 35, 36, 39 | D34, D35, VP, VN | Reserved for future sensing |
 | Board LED | 2 | | The DevKit's own LED, used for the BOOT button's factory reset steps. Nothing else may be wired to it |
@@ -308,26 +306,3 @@ Measure each pad's cold resistance through its thermal switch before connecting 
 - [x] 4.7k pull-up fitted on bus B.
 - [ ] Probe leads trimmed to reach their box's junction; total cable on each bus under about 10 m.
 - [ ] First power-up uses the bring-up firmware, not automatic control.
-- [ ] Shunt link uses an isolated RS-485 adapter, with no ground wire run between the Junctek and the ESP32 (§10).
-
-## 10. Battery shunt (RS-485)
-
-The controller reads the Junctek KG-F through its RS-485 "Link" port. The heaters work without it, so it can be added last. The protocol is in [DESIGN.md, Battery shunt](DESIGN.md#battery-shunt-junctek-kg-f).
-
-```text
- ESP32                      ISOLATED RS-485 ADAPTER              JUNCTEK KG-F
-                         ┌────────────┬─────────────┐            "Link" port
- 3V3 ───────────────────►│ VCC        │           A │◄──────────► A
- GND ───────────────────►│ GND        │           B │◄──────────► B
- GPIO 16 (RX2) ◄─────────│ RO / RXD   │   isolated  │
- GPIO 17 (TX2) ─────────►│ DI / TXD   │  side GND   │◄──────────► GND
-                         └────────────┴─────────────┘             NC: leave open
-```
-
-- **Use an isolated adapter.** The Junctek and the ESP32 sit on opposite sides of the shunts. A plain ground wire between them would carry some of the trailer's load current around the shunts, which skews their readings. If a main negative cable ever came loose, that thin wire could carry the full load and burn.
-- **Adapter type:** 3.3 V logic with automatic direction control. Other types need one more ESP32 pin. Label names vary between adapters, and some swap RXD and TXD.
-- **Cable:** one twisted pair for A and B, plus GND.
-- **Board wires:** 3V3, GND, GPIO 16, and GPIO 17.
-- **Use the Link port,** which is free, not the Display port beside it. The Display port has +5 V where Link has NC. The label gives the Link pins in order as B, A, GND, NC.
-- **Adding more KG-F units later:** run A and B from one unit to the next, not in a star, and give each unit its own address first. Connect the adapter's GND to one unit only. Don't link the units' GND pins together, because they may sit on different sides of the shunts.
-- **VERIFY** each wire of the cable with a meter before connecting. If there's no reply, swap A and B; that's harmless and the labels are often reversed.

@@ -1,12 +1,12 @@
 # Battery bench temperature controller: design
 
-Status: firmware 0.2.18 has automatic control, WiFi, the web UI, the API, logging and probe calibration. It also has firmware rollback, WiFi changes that go back to the old network if the new one fails, the previous network as a fallback, the one device password, and three factory resets (USB console, web page, and the BOOT button with the board LED). It runs on the trailer's board with both probe buses connected. Bench tested: a wrong WiFi password, a restart and a power cut during a WiFi change, and all three factory resets. Still to test on real hardware: falling back to the previous network, heating under automatic control, the fans, the buzzer, and the battery shunt. Wiring is in [WIRING.md](WIRING.md).
+Status: firmware 0.2.19 has automatic control, WiFi, the web UI, the API, logging and probe calibration. It also has firmware rollback, WiFi changes that go back to the old network if the new one fails, the previous network as a fallback, the one device password, and three factory resets (USB console, web page, and the BOOT button with the board LED). It runs on the trailer's board with both probe buses connected. Bench tested: a wrong WiFi password, a restart and a power cut during a WiFi change, and all three factory resets. Still to test on real hardware: falling back to the previous network, heating under automatic control, the fans, and the buzzer. The heater no longer reads the battery shunt (0.2.19); see [Battery level](#battery-level-from-the-power-monitor-planned). Wiring is in [WIRING.md](WIRING.md).
 
 This controller keeps the trailer's two battery boxes in a safe temperature range. It heats the batteries in pairs, one pair per aluminum plate, and runs the bench cooling fans. It also estimates how much energy the heating system itself uses.
 
 **Out of scope:**
 - Charge-source switching (the solar and charger relays from the original version) moves to separate hardware.
-- Building a battery shunt belongs to a future project. This controller only reads the existing Junctek one.
+- Battery monitoring belongs to the trailer power monitor (repo `trailer-power-monitor`), a separate ESP32 that reads the shunts. The heater doesn't connect to them.
 
 ## Goals
 
@@ -18,7 +18,6 @@ This controller keeps the trailer's two battery boxes in a safe temperature rang
 - Nearly every setting can be changed from the web UI without a recompile.
 - Temperature logging, so the estimated defaults can be replaced with measured ones.
 - Energy estimate for the heating system, with history and totals.
-- Battery level, voltage, and current from the existing Junctek shunt, shown over WiFi instead of short-range Bluetooth.
 - An audible alarm (buzzer) for problems that put the batteries at risk.
 - A web UI for setup and monitoring, over the trailer's WiFi or the controller's own network.
 - Settings backup and restore, so a spare controller can take over quickly.
@@ -43,7 +42,7 @@ This controller keeps the trailer's two battery boxes in a safe temperature rang
 | Display | 0.96" SSD1306 128×64 OLED, I2C address 0x3C. |
 | Buzzer | 12 V active piezo buzzer (about 85–95 dB, about 20 mA), switched by the existing output on GPIO 13 (the old solar relay output). |
 | Sensors | DS18B20 waterproof steel probes (6 mm × 30 mm, 3-wire lead), one part type for every role: the 4 on hand plus about 12 more. |
-| Battery monitor | Junctek KG-F shunt for state of charge, read over RS-485 (see [Battery shunt](#battery-shunt-junctek-kg-f)). Two display-only shunts measure incoming and outgoing current separately. |
+| Battery monitor | The Junctek KG-F shunts are read by the trailer power monitor, not the heater (see [Battery level](#battery-level-from-the-power-monitor-planned)). |
 | Power connection | Positive feeds come from the trailer's 12 VDC fuse box. Every negative returns to the Loads negative bus bar, so the state-of-charge and outgoing shunts both count this system. Details in [WIRING.md §1](WIRING.md#1-power-distribution). |
 
 ## Sensor layout
@@ -78,7 +77,6 @@ Every pin is used as the original board is wired, except the single-sensor conne
 | 4 | 1-wire bus A (box A), the existing 4-sensor connector. |
 | 15 | 1-wire bus B (box B), the existing single-sensor connector moved here, plus a 4.7k pull-up. A startup-setting pin, but safe for this use (see [Decision: sensor buses](#decision-sensor-buses)). |
 | 21 / 22 | OLED SDA / SCL. Existing. |
-| 16 / 17 | Battery shunt RS-485 receive / transmit, through an isolated adapter. New wires. |
 | 32 | Free, available as an output (no connector on the board) |
 | 34, 35, 36, 39 | Free, input only, reserved |
 
@@ -149,9 +147,9 @@ A zone can follow only a neighbor that is running normally on its own sensors. O
 ### Battery drain limit
 
 - **Amp-hours:** all heaters stop once they've used `ahLimit` (150 Ah) in the last 24 hours, based on the [power estimate](#power-estimate). They resume when the rolling total drops below 90% of the limit, or as soon as the limit is raised. The rolling total survives a reboot.
-- **Low voltage:** all heaters stop below `lowVolts` (12.4 V) and resume above `lowVoltsOk` (13.0 V). The voltage comes from the [battery shunt](#battery-shunt-junctek-kg-f).
-- **Low charge:** all heaters stop when the shunt's state of charge drops below `minSoc` (30%) and resume 5% above it.
-- **If the shunt stops answering,** the voltage and charge limits are skipped and the amp-hour limit still applies. Heating continues.
+- **Low voltage:** all heaters stop below `lowVolts` (12.4 V) and resume above `lowVoltsOk` (13.0 V).
+- **Low charge:** all heaters stop when the state of charge drops below `minSoc` (30%) and resume 5% above it.
+- **Without a battery reading,** the voltage and charge limits are skipped and the amp-hour limit still applies. Heating continues. Until the heater reads the [trailer power monitor](#battery-level-from-the-power-monitor-planned), that's always the case, so the amp-hour limit is the one that guards the bank.
 - **All three** raise a warning. Batteries left below freezing can't charge until they warm up, so set the limit with that in mind.
 
 ### Sensor reading rules
@@ -254,8 +252,8 @@ The controller knows when every load is on, so energy is estimated as on-time ×
 | Fan *n* | Rated current while on | Setting. Default 0.15 A each, from the label of the Wathai 120 mm, 2000 RPM fans |
 | Baseline | Constant | Setting, default 80 mA (measured at 12.8 V with the ESP32, OLED, MOSFET modules, and buck converter: 78 to 80 mA ≈ 1 W ≈ 1.9 Ah/day, with everything off and some probes not yet fitted). |
 
-- **Battery voltage:** the live reading from the battery shunt. If that's stale, the `busVolts` setting (default 13.2 V) is used, which keeps accuracy to about ±10%.
-- **The Junctek shunt is the real reading** of everything the bank supplies. This estimate shows the heating system's share of it, and the Power page shows both.
+- **Battery voltage:** the `busVolts` setting (default 13.2 V), which keeps accuracy to about ±10%. The heater doesn't measure it.
+- **The trailer power monitor is the real reading** of everything the bank supplies. This estimate shows the heating system's share of it.
 
 ### History
 
@@ -271,7 +269,7 @@ Breakdown categories: heaters (box A), heaters (box B), each zone, fans, baselin
 
 ### Temperature log
 
-One record a minute, once the clock is set: all 14 temperatures, each zone's target, how long every output was on, and the bank's voltage, current, and state of charge.
+One record a minute, once the clock is set: all 14 temperatures, each zone's target, and how long every output was on. Firmware before 0.2.19 also logged the shunt's readings.
 
 - **Size:** 46 bytes a record, or 66 KB a day, one file per day. The last 14 days are kept (about 930 KB).
 - **Writes:** collected in RAM and written every 10 min to limit flash wear. A power loss costs at most 10 min.
@@ -405,7 +403,7 @@ In the trailer, updates arrive over WiFi only, so a firmware that breaks WiFi or
 
 ### Settings backup
 
-- **Download** saves every setting, zone name, sensor assignment, probe offset, and shunt entry to one JSON file.
+- **Download** saves every setting, zone name, sensor assignment, and probe offset to one JSON file. Older backups with the shunt's address and `chargeDir` still restore; those entries are skipped.
 - **Restore** loads that file. It shows what will change and asks before applying. Every value is checked against the hard limits; any that fail are listed and left unchanged.
 - **Left out:** WiFi names, all passwords, and the global mode.
 - **Versions:** the file records the firmware version. Settings missing from an older file keep their current values.
@@ -456,7 +454,6 @@ These are the same libraries garage-heater-v2 uses; OneWire comes with its Dalla
 | `src/control.*` | Runs the rules below once a second, saves the modes, and tracks alerts |
 | `src/outputs.*` | The only code that switches pins. Combines automatic control with manual tests, and enforces the setup lock |
 | `src/sensors.*` | Bus scan (bus pins come from a list: GPIO 4 and 15), ROM-to-role mapping, validation, freshness |
-| `src/shunt.*` | Reads the Junctek KG-F over RS-485 |
 | `src/config.*` | Settings in `Preferences` (NVS) |
 | `src/energy.*` | Energy estimate, history, totals |
 | `src/templog.*`, `src/events.*` | Temperature log and event log |
@@ -481,14 +478,13 @@ Startup and display behavior:
 
 | Page | Contents |
 | --- | --- |
-| Home | Everything on one phone screen: mode; battery charge and remaining Ah; heater Ah used in the last 24 h; fans; every zone's battery and plate temperatures and state; box air; and a graph. The graph shows the colder battery in each zone, or one zone in full when you tap it. |
+| Home | Everything on one phone screen: mode; the coldest battery; heater Ah used in the last 24 h; fans; every zone's battery and plate temperatures and state; box air; and a graph. The graph shows the colder battery in each zone, or one zone in full when you tap it. |
 | Temperatures | Graphs per zone (30 min to 14 d) with heater on-times shaded; CSV download. |
-| Battery | From the shunt: charge, remaining Ah, voltage, current, power, estimated time left, and graphs of charge, voltage, and current. |
 | Power | Live W/A by category; stacked graph (6 h to 1 y); totals for today, yesterday, 7 days, 30 days, and since reset (Ah and Wh); per-zone table. |
 | Settings | Every adjustable setting, with its default and allowed range (see [Settings](#settings)), grouped as heating, drain limit, fans, alarms, probe checks, power estimate, and testing. Zone names and whether each zone is used are here too, so a zone can't be turned off by accident from Home. |
 | Events | The event log. |
 | Probes | Every probe found on each bus: address, raw reading, smoothed reading, age, and error counts. Assign each one a role and zone. Hold a probe in your hand and the one warming fastest is marked. Probes that aren't assigned, and ones that are missing, are highlighted. Every probe found is saved, assigned or not, so one that stops answering stays listed after a restart until it's removed. |
-| Test | Switch any output by hand (see [Manual output test](#manual-output-test)), next to live raw readings and the shunt's last reply. |
+| Test | Switch any output by hand (see [Manual output test](#manual-output-test)), next to live raw readings. |
 | System | Trailer network, WiFi mode, controller network name and password, firmware upload, settings backup and restore, reboot, erase history, factory reset, and diagnostics. |
 
 ## API
@@ -520,7 +516,6 @@ Every call is refused until the device password is set (see [First-time setup](#
 | GET | `/api/power` | Live power and totals |
 | POST | `/api/power/reset` | Start the "since reset" totals over |
 | GET | `/api/power/history?range=6h\|12h\|24h\|48h\|7d\|30d\|1y` | Use per hour or per day, as CSV |
-| GET | `/api/battery` | Shunt readings: state of charge, voltage, current, remaining Ah, and how old they are |
 | POST | `/api/outputs/{name}/test` | `{"on": true, "seconds": 60, "maxPlateF": 90}`: run or stop a manual test |
 | POST | `/api/outputs/stop` | Stop every test |
 | GET / POST | `/api/setup` | Whether setup is needed. POST `{"password", "network", "networkPassword"}`: the controller network's password and, if given, the network to join. Allowed before setup, with `/api/wifi/scan` and `/api/wifi/networks` for the list of networks. |
@@ -531,7 +526,7 @@ Every call is refused until the device password is set (see [First-time setup](#
 | POST | `/api/restart` | Restart |
 | POST | `/api/factory-reset` | `{"confirm": "ERASE"}` |
 | POST | `/api/recordings/erase` | `{"confirm": "ERASE"}`. Erases the temperature log, energy, and events, then restarts. Keeps the settings and the last 24 hours of heater use, which the drain limit counts |
-| GET | `/metrics` | Prometheus text: temperatures, states, shunt readings, sensor error counts, and lifetime energy counters |
+| GET | `/metrics` | Prometheus text: temperatures, states, sensor error counts, and lifetime energy counters |
 
 Zabbix can poll `/api/status` with an HTTP agent item and JSONPath preprocessing.
 
@@ -541,50 +536,18 @@ Zabbix can poll `/api/status` with an HTTP agent item and JSONPath preprocessing
 - Limit on zones running at once, and staggered zone timing.
 - Heating only when solar or shore power is present (free input pins are reserved for it).
 
-## Battery shunt (Junctek KG-F)
+## Battery level from the power monitor (planned)
 
-The KG-F (shunt plus measuring module, with a Bluetooth app) is the bench's main battery monitor. Its measuring module has an RS-485 "Link" port with pins B, A, GND, and NC. The controller asks it for readings every 5 s. Wiring is in [WIRING.md §10](WIRING.md#10-battery-shunt-rs-485).
+Until 0.2.18 the heater read the Junctek KG-F itself over RS-485. The trailer power monitor (repo `trailer-power-monitor`) now reads the shunts, so 0.2.19 removed that code, its wiring (GPIO 16 and 17 are free again), the Battery page, and `/api/battery`.
 
-**What it's used for:**
-- Battery level, voltage, and current on the dashboard, in the API, and in `/metrics`.
-- The low-voltage and low-charge heating limits.
-- The real voltage for the power estimate.
+Planned, in [TODO.md](../TODO.md):
 
-**Protocol** (from the KG-F manual): text at 115200 baud, each message ending in CR LF. The checksum is the sum of every value after it, modulo 255, plus 1. The rule matches the manual's live-readings example. Its `:r51` example is off by one, probably a misprint, so confirm that reply on the real unit.
-
-| Request | Returns |
-| --- | --- |
-| `:R50=<addr>,2,1,` | Live readings |
-| `:R51=<addr>,2,1,` | Settings, including the battery capacity used to work out state of charge |
-
-`:r50` reply, in order, with the manual's example values:
-
-| Field | Example | Meaning |
-| --- | --- | --- |
-| Address, checksum | 2, 215 | |
-| Voltage | 2056 | 20.56 V |
-| Current | 200 | 2.00 A |
-| Remaining capacity | 5408 | 5.408 Ah |
-| Used capacity | 4592 | 4.592 Ah |
-| Energy | 9437 | 0.09437 kWh |
-| Run time | 14353 | Seconds |
-| Temperature | 134 | 34 °C (value minus 100) |
-| Reserved | 0 | |
-| Output state | 0 | 0 = on; other codes are protection trips |
-| Current direction | 0 | 0 or 1; find out which is charging by testing |
-| Time remaining | 162 | Minutes |
-| Internal resistance | 30682 | 306.82 mΩ |
-
-- **Read only.** The protocol can also change the KG-F's settings and switch its output. The firmware never sends those commands.
-- **State of charge** is remaining capacity divided by the capacity set in the KG-F, so it's only as right as the KG-F's own setup.
-- **Bad replies:** a reply with a wrong checksum is thrown away. Readings go stale after 30 s. Heating never depends on the shunt, so losing it only shows a notice, with no buzzer.
-- **The other two meters** are display-only and can't be read.
-- **Possible upgrade:** more KG-F units can share the same RS-485 pair, each with its own address, with no extra ESP32 pins. The firmware reads a list of shunts, each with an address and a name, starting with one. Only one more is needed to see everything, because net battery current = incoming − outgoing.
+- **Battery voltage and charge from the power monitor over WiFi,** with its address entered on the heater's Settings page. They feed the `lowVolts` and `minSoc` stops and the power estimate's voltage. A missing or stale reading skips those stops, as now, so a WiFi outage stays harmless.
+- **Solar from the EPEVER solar monitor,** as a possible override: if the batteries are cold and heating has stopped for a drain limit, but the panels are producing well, heat anyway. Otherwise a bank that's both cold and low could stay stuck, because its BMS won't accept a charge until it warms up.
 
 ## Purchases
 
 - About 12 × DS18B20 waterproof steel probes (1 m lead), for 16 total with the 4 on hand (14 used, 2 spare).
-- One isolated RS-485 to TTL adapter: 3.3 V logic, automatic direction control, good for 115200 baud.
 - One 12 V active piezo buzzer, if not on hand.
 - Two 10–15 A inline fuses (heaters, one per box) and a 3 A and a 1 A fuse, if not on hand.
 
@@ -600,7 +563,6 @@ Thermal switches: 8 of the 50 °C ones are needed (some on hand; check the count
 2. **Bring-up firmware** (written; see [BRINGUP.md](BRINGUP.md)):
    - Scan both buses and print ROM addresses, temperatures, and per-sensor error counts. Leave it running for a few hours to check both buses are reliable with all sensors attached.
    - Print all temperatures as CSV once a second to once a minute, for capturing test runs.
-   - Read the battery shunt and print its raw reply next to the decoded values, to compare with the Junctek display.
    - Switch any output from the serial console, with an automatic shut-off at `plateMax` or after a set time.
    - No automatic control beyond those shut-offs.
 3. **Characterize the zones:**

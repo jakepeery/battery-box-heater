@@ -12,7 +12,6 @@
 #include "net.h"
 #include "outputs.h"
 #include "sensors.h"
-#include "shunt.h"
 
 namespace console {
 
@@ -105,10 +104,6 @@ void help() {
       "  off [output]            no name turns everything off. The BOOT button does too.\n"
       "  A zone needs a working plate probe, and only one zone runs at a time.\n"
       "  Nothing turns on until the WiFi password is set on the web page.\n"
-      "Battery shunt (read only)\n"
-      "  shunt                   latest readings\n"
-      "  shunt raw on|off        show replies exactly as received\n"
-      "  shunt addr <1-99>       which unit to talk to\n"
       "Other\n"
       "  load <crc> <json>       set up WiFi and settings. Sent by scripts/setup_board.py\n"
       "  password                set a new device password. Nothing else is erased\n"
@@ -222,7 +217,7 @@ void printCsvHeader() {
   Serial.print("csv,seconds");
   for (uint8_t r = 0; r < sensors::ROLE_COUNT; r++) Serial.printf(",%s_F", sensors::roleName(r));
   for (uint8_t o = 0; o < OUT_COUNT; o++) Serial.printf(",%s", outputs::name(o));
-  Serial.println(",volts,amps,direction,ah_left");
+  Serial.println();
 }
 
 void printCsv(uint32_t now) {
@@ -236,12 +231,7 @@ void printCsv(uint32_t now) {
     }
   }
   for (uint8_t o = 0; o < OUT_COUNT; o++) Serial.printf(",%u", outputs::on(o) ? 1 : 0);
-  if (shunt::fresh(now)) {
-    const ShuntLive& v = shunt::live();
-    Serial.printf(",%.2f,%.2f,%u,%.2f\n", v.volts, v.amps, v.direction, v.remainingAh);
-  } else {
-    Serial.println(",,,,");
-  }
+  Serial.println();
 }
 
 void printStatus(uint32_t now) {
@@ -294,20 +284,6 @@ void commandOff(const char* name) {
   }
   outputs::stopAll("stopped by hand");
   Serial.println(name ? "No output with that name, so everything was turned off" : "Everything is off");
-}
-
-void commandShunt(const char* what, const char* value, uint32_t now) {
-  uint32_t a;
-  if (!what) {
-    shunt::printStatus(now);
-  } else if (strcasecmp(what, "raw") == 0 && value) {
-    shunt::setShowRaw(strcasecmp(value, "on") == 0);
-    Serial.println("ok");
-  } else if (strcasecmp(what, "addr") == 0 && parseWhole(value, 1, 99, a)) {
-    Serial.println(shunt::setAddress(a) ? "saved" : "could not save");
-  } else {
-    Serial.println("Use: shunt, shunt raw on|off, or shunt addr <1-99>");
-  }
 }
 
 void commandAssign(const char* indexText, uint8_t role) {
@@ -380,8 +356,6 @@ void run(char* text, uint32_t now) {
     commandAssign(word[1], sensors::UNASSIGNED);
   } else if (is("csv")) {
     commandCsv(word[1], now);
-  } else if (is("shunt")) {
-    commandShunt(word[1], word[2], now);
   } else if (is("radio")) {
     commandRadio(word[1]);
   } else if (is("status")) {

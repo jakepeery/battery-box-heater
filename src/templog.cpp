@@ -4,7 +4,6 @@
 #include "events.h"
 #include "outputs.h"
 #include "sensors.h"
-#include "shunt.h"
 #include "wall_clock.h"
 
 namespace templog {
@@ -24,9 +23,10 @@ struct __attribute__((packed)) Entry {
   uint8_t targetF[ZONE_COUNT];           // 0 = none
   uint8_t zoneSeconds[ZONE_COUNT];       // on-time within the minute
   uint8_t fanSeconds[2];
-  uint16_t voltsX100;  // 0 = unknown
-  int16_t ampsX10;     // positive = charging
-  uint8_t soc;         // 255 = unknown
+  // Battery readings from the shunt, no longer recorded (0.2.19). Kept so old files still read.
+  uint16_t voltsX100;  // 0
+  int16_t ampsX10;     // 0
+  uint8_t soc;         // 255
 };
 
 Entry pending[PENDING_MAX];
@@ -120,13 +120,9 @@ void tick(uint32_t now) {
   memcpy(e.fanSeconds, fanSeconds, sizeof fanSeconds);
   memset(zoneSeconds, 0, sizeof zoneSeconds);
   memset(fanSeconds, 0, sizeof fanSeconds);
+  e.voltsX100 = 0;
+  e.ampsX10 = 0;
   e.soc = 255;
-  if (shunt::fresh(now)) {
-    e.voltsX100 = lroundf(shunt::live().volts * 100);
-    e.ampsX10 = lroundf(control::bankAmps() * 10);
-    const float soc = shunt::stateOfCharge(now);
-    if (!isnan(soc)) e.soc = lroundf(constrain(soc, 0.0f, 100.0f));
-  }
   if (pendingCount < PENDING_MAX) pending[pendingCount++] = e;
 }
 
@@ -213,7 +209,7 @@ struct CsvReader::State {
       headerSent = true;
       put("time");
       for (uint8_t r = 0; r < sensors::ROLE_COUNT; r++) put(",%s", sensors::roleName(r));
-      put(",target1,target2,target3,target4,z1,z2,z3,z4,fan1,fan2,volts,amps,soc\n");
+      put(",target1,target2,target3,target4,z1,z2,z3,z4,fan1,fan2\n");
       return true;
     }
     if (!haveHeld && !next(held)) return false;
@@ -223,9 +219,8 @@ struct CsvReader::State {
     const uint32_t firstTime = held.time;
     int32_t temps[sensors::ROLE_COUNT] = {};
     uint16_t tempCount[sensors::ROLE_COUNT] = {};
-    uint32_t on[6] = {}, voltsSum = 0, socSum = 0;
-    int32_t ampsSum = 0;
-    uint16_t count = 0, voltsCount = 0, socCount = 0;
+    uint32_t on[6] = {};
+    uint16_t count = 0;
     uint8_t target[ZONE_COUNT] = {};
     Entry e = held;
     for (;;) {
@@ -241,15 +236,6 @@ struct CsvReader::State {
       }
       on[4] += e.fanSeconds[0];
       on[5] += e.fanSeconds[1];
-      if (e.voltsX100) {
-        voltsSum += e.voltsX100;
-        ampsSum += e.ampsX10;
-        voltsCount++;
-      }
-      if (e.soc != 255) {
-        socSum += e.soc;
-        socCount++;
-      }
       if (!next(e)) break;
       if (e.time / step != bucket) {
         held = e;
@@ -267,10 +253,6 @@ struct CsvReader::State {
       else put(",");
     }
     for (uint32_t s : on) put(",%u", (s * 100 + count * 30) / (count * 60));  // percent of the time
-    if (voltsCount) put(",%.2f,%.1f", voltsSum / 100.0f / voltsCount, ampsSum / 10.0f / voltsCount);
-    else put(",,");
-    if (socCount) put(",%u", (socSum + socCount / 2) / socCount);
-    else put(",");
     put("\n");
     return true;
   }

@@ -79,7 +79,7 @@ const app = {
   },
 
   nav() {
-    const order = ["home", "temps", "power", "battery", "test", "settings", "probes", "events", "system"];
+    const order = ["home", "temps", "power", "test", "settings", "probes", "events", "system"];
     const nav = $("nav");
     nav.append(h("div", { class: "brand" }, "Battery heater"),
       ...order.map((id) => h("a", { href: `#${id}`, class: pages[id].extra || id === "settings" ? "extra" : "", "data-page": id, onclick: () => nav.classList.remove("open") },

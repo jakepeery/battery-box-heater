@@ -17,9 +17,6 @@ constexpr uint8_t PIN_BUS_B = 15;  // box B probes
 constexpr uint8_t PIN_SDA = 21;
 constexpr uint8_t PIN_SCL = 22;
 
-constexpr uint8_t PIN_SHUNT_RX = 16;
-constexpr uint8_t PIN_SHUNT_TX = 17;
-
 constexpr uint8_t PIN_BOOT_BUTTON = 0;  // low when pressed
 // The DevKit's own blue LED, for the BOOT button's factory reset steps. GPIO 2 is a startup-setting
 // pin, so nothing else is wired to it. Driving it once the firmware runs is safe.

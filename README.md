@@ -12,7 +12,6 @@ It was built for a camp trailer with two battery boxes holding 8 × 12 V 100 Ah 
 - **Fans** for the whole bench, on and off by temperature.
 - **Buzzer alarm** for problems that put the batteries at risk.
 - **Logs** temperatures, heater energy and events, with graphs and CSV downloads.
-- **Reads a Junctek KG-F battery shunt** over RS-485 (optional), so battery charge shows on the same page.
 - **Settings backup and restore,** so a spare controller can take over quickly.
 
 ## What you need
@@ -26,7 +25,6 @@ It was built for a camp trailer with two battery boxes holding 8 × 12 V 100 Ah 
 | KSD301 50 °C normally-closed thermal switches | One per pad, in series with it |
 | 4.7k resistors | One pull-up per probe bus |
 | SSD1306 0.96" OLED, 12 V buzzer, 12 V fans | Optional |
-| RS-485 adapter (3.3 V, automatic direction) | Only for reading a Junctek shunt |
 
 The full parts list, with the reasons behind each choice, is in [docs/DESIGN.md](docs/DESIGN.md).
 
@@ -40,7 +38,6 @@ The full parts list, with the reasons behind each choice, is in [docs/DESIGN.md]
 | Probe bus A (box A) | 4 |
 | Probe bus B (box B) | 15 |
 | OLED SDA / SCL | 21 / 22 |
-| Shunt RS-485 RX / TX | 16 / 17 |
 | Spare output | 23 |
 
 Each probe bus needs its own 4.7k pull-up from the data line to 3.3 V. The pins are set in [include/pins.h](include/pins.h). Wiring diagrams, fusing and the pre-power checklist are in [docs/WIRING.md](docs/WIRING.md).
@@ -68,7 +65,7 @@ A new controller starts in **All off** and switches nothing on by itself until y
 | Document | What's in it |
 | --- | --- |
 | [docs/BRINGUP.md](docs/BRINGUP.md) | Loading the firmware, first-time setup, assigning probes, testing each output, updating over WiFi, and setting up a replacement board over USB |
-| [docs/WIRING.md](docs/WIRING.md) | Power, grounding, heater zones, fans, buzzer, probe buses, the pin map, the zone worksheet, the pre-power checklist, and the shunt connection |
+| [docs/WIRING.md](docs/WIRING.md) | Power, grounding, heater zones, fans, buzzer, probe buses, the pin map, the zone worksheet, and the pre-power checklist |
 | [docs/DESIGN.md](docs/DESIGN.md) | How the control works, every setting and its default, the web pages, the full API, storage, and the design decisions |
 | [docs/BOARD.md](docs/BOARD.md) | Notes for a future circuit board |
 
@@ -85,7 +82,7 @@ The firmware is in `src/`, the control logic that the tests cover is in `lib/cor
 
 ## Status
 
-This is a rebuild of the original firmware, now on `main` (firmware 0.2.18). Automatic control, the web pages, the API, logging, probe calibration, the device password, WiFi recovery and the factory resets work on the bench. Heating under automatic control and the battery shunt are still being tested on real hardware. Open work is listed in [TODO.md](TODO.md).
+This is a rebuild of the original firmware, now on `main` (firmware 0.2.19). Automatic control, the web pages, the API, logging, probe calibration, the device password, WiFi recovery and the factory resets work on the bench. Heating under automatic control is still being tested on real hardware. Battery level comes from the separate trailer power monitor; reading it over WiFi is planned. Open work is listed in [TODO.md](TODO.md).
 
 ## The original firmware
 

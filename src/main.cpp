@@ -18,7 +18,6 @@
 #include "net.h"
 #include "outputs.h"
 #include "sensors.h"
-#include "shunt.h"
 #include "templog.h"
 #include "version.h"
 #include "wall_clock.h"
@@ -113,7 +112,6 @@ void setup() {
   config::begin();
   display::begin();
   sensors::begin();
-  shunt::begin();
   energy::begin();
   templog::begin();
   net::begin();
@@ -133,7 +131,6 @@ void loop() {
     sensors::poll(millis());
     control::poll(millis());
     outputs::update(millis());
-    shunt::poll(millis());
     console::poll(millis());
     config::poll(millis());
     firmware::poll(millis());
