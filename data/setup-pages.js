@@ -324,10 +324,11 @@ pages.system = {
     this.mode = h("div");
     this.info = h("dl", { class: "facts num live" });
     this.health = h("dl", { class: "facts num live" });
+    this.peers = h("dl", { class: "facts num live" });
     this.healthAt = 0;
     root.append(h("h1", {}, "System"), h("div", { class: "grid2" },
       h("section", { class: "card" }, h("h2", {}, "WiFi"), this.wifi, this.mode),
-      this.trailerForm(), this.ownForm(), this.backup(), this.update(),
+      this.trailerForm(), this.ownForm(), this.peersForm(), this.backup(), this.update(),
       h("section", { class: "card" }, h("h2", {}, "Controller"), this.info,
         h("div", { class: "row" }, h("button", { onclick: () => this.restart() }, "Restart"),
           h("button", { class: "danger", onclick: () => this.eraseHistory() }, "Erase history"),
@@ -349,6 +350,7 @@ pages.system = {
       w.lastChange && ["Last change", w.lastChange]]));
     show(this.mode, choice("WiFi mode", [[false, "Join the trailer"], [true, "Own WiFi only"]], w.apOnly, (apOnly, button) => this.setMode(apOnly, button)),
       h("p", { class: "dim small", style: "margin-top:.5rem" }, w.apOnly ? "The trailer's WiFi is never tried." : "If the trailer's WiFi is missing, the heater offers its own and keeps trying."));
+    this.showPeers(s.peers || {}, facts);
     const fw = s.firmware || {};
     show(this.info, facts([["Firmware", s.version],
       fw.onTrial && ["New firmware check", `waiting for ${fw.waitingFor}, ${duration(fw.trialSecondsLeft)} left. A restart now goes back to ${fw.previous || "the previous firmware"}.`],
@@ -356,6 +358,41 @@ pages.system = {
       fw.failed && ["Last failed update", `${fw.failed} didn't pass its check, so the fallback was started again`],
       ["Running for", duration(s.uptime)], ["Clock", s.time ? clock(s.time) : "not set"],
       ["Free memory", `${Math.round(s.freeMemory / 1024)} KB`], ["Log space used", `${s.logUsedKB} of ${s.logTotalKB} KB`]]));
+  },
+
+  // The other trailer boards. Shown only: the heater doesn't act on them yet.
+  peersForm() {
+    const field = (key) => h("input", { maxlength: 63, autocomplete: "off", autocapitalize: "none", spellcheck: "false", placeholder: "Not set up", "data-key": key });
+    this.peerInputs = { power: field("power"), solar: field("solar") };
+    return h("form", {
+      class: "card", onsubmit: async (e) => {
+        e.preventDefault();
+        const body = { power: this.peerInputs.power.value.trim(), solar: this.peerInputs.solar.value.trim() };
+        if (await doing(e.submitter, () => put("/api/peers", body), "Saved")) this.peersLoaded = false;
+      },
+    }, h("h2", {}, "Other trailer devices"),
+    h("p", { class: "dim small" }, "The power monitor (battery) and solar monitor, read over WiFi every 10 seconds. Shown here only: heating doesn't use them yet. Leave an address empty to stop asking."),
+    this.peers,
+    h("label", { class: "field" }, "Power monitor address", this.peerInputs.power),
+    h("label", { class: "field" }, "Solar monitor address", this.peerInputs.solar),
+    h("button", { class: "primary" }, "Save"));
+  },
+
+  showPeers(p, facts) {
+    if (!this.peersLoaded) {
+      for (const key of ["power", "solar"]) this.peerInputs[key].value = (p[key] && p[key].address) || "";
+      this.peersLoaded = true;
+    }
+    const num = (v, digits, unit) => (v === null || v === undefined ? "--" : `${fixed(v, digits)}${unit}`);
+    const line = (name, d, reading) => {
+      if (!d || !d.address) return [name, "not set up"];
+      if (!d.answering) return [name, `${d.address}: not answering (${d.why})${d.lastReplySeconds !== undefined ? `, last reply ${duration(d.lastReplySeconds)} ago` : ""}`];
+      return [name, `${d.address}: ${reading(d)}${d.simulated ? ". SIMULATED readings, not real" : ""}`];
+    };
+    show(this.peers, facts([
+      line("Power monitor", p.power, (d) => `${num(d.volts, 2, " V")}, ${num(d.amps, 1, " A")}, ${num(d.soc, 0, "%")} charge`),
+      line("Solar monitor", p.solar, (d) => `${num(d.panelWatts, 0, " W")} from the panels, ${num(d.chargeAmps, 1, " A")} charging, ${num(d.todayKwh, 2, " kWh")} today${d.complete ? "" : " (not every controller answered)"}`),
+    ]));
   },
 
   async showHealth() {

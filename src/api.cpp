@@ -9,6 +9,7 @@
 #include "events.h"
 #include "firmware.h"
 #include "net.h"
+#include "peers.h"
 #include "outputs.h"
 #include "sensors.h"
 #include "templog.h"
@@ -122,6 +123,7 @@ void getStatus(AsyncWebServerRequest* r) {
   doc["mode"] = config::modeName(config::mode());
   doc["updating"] = control::updating();
   addWifi(doc["wifi"].to<JsonObject>());
+  peers::addStatus(doc["peers"].to<JsonObject>());
 
   JsonArray zones = doc["zones"].to<JsonArray>();
   for (uint8_t i = 0; i < ZONE_COUNT; i++) {
@@ -413,6 +415,9 @@ void getBackup(AsyncWebServerRequest* r) {
     sensors::romToText(sensors::at(i).rom, rom);
     put(offsets[String(rom)], sensors::at(i).filter.offset() * 1.8f, 1);
   }
+  JsonObject devices = doc["peers"].to<JsonObject>();
+  devices["power"] = String(peers::read(peers::Power).address);
+  devices["solar"] = String(peers::read(peers::Solar).address);
   send(r, 200, doc);
 }
 
@@ -739,6 +744,25 @@ void answer(AsyncWebServerRequest* r, const char* why) {
   else done(r);
 }
 
+void restorePeers(JsonObject from, bool apply, JsonArray changes, JsonArray problems) {
+  if (from.isNull()) return;
+  const char* keys[] = {"power", "solar"};
+  for (uint8_t i = 0; i < peers::COUNT; i++) {
+    const peers::Which w = static_cast<peers::Which>(i);
+    if (!from[keys[i]].is<const char*>()) continue;
+    const char* want = from[keys[i]];
+    const String now = peers::read(w).address;
+    if (now == want) continue;
+    if (apply) {
+      if (const char* why = peers::setAddress(w, want)) {
+        note(problems, keys[i], why);
+        continue;
+      }
+    }
+    note(changes, keys[i], (now.length() ? now : String("none")) + " to " + (*want ? want : "none"));
+  }
+}
+
 int restore(JsonObject b, bool apply, JsonDocument& result) {
   if (b.isNull() || strcmp(b["type"] | "", "battery-heater-backup") != 0) {
     result["error"] = "That file isn't a battery heater backup";
@@ -760,6 +784,7 @@ int restore(JsonObject b, bool apply, JsonDocument& result) {
   restoreZones(b["zones"], apply, changes, problems);
   restoreSensors(b["sensors"], apply, changes, problems);
   restoreOffsets(b["probeOffsets"], apply, changes, problems);
+  restorePeers(b["peers"], apply, changes, problems);
   result["applied"] = apply;
   if (apply) events::add("Settings backup restored: %u changes, %u problems", changes.size(), problems.size());
   return 200;
@@ -785,9 +810,23 @@ void handleGet(AsyncWebServerRequest* r, const String& path) {
   send(r, 200, doc);
 }
 
+// {"power": "<address>"} and/or {"solar": "<address>"}. Empty turns that one off.
+void putPeers(AsyncWebServerRequest* r, JsonObject body) {
+  const char* keys[] = {"power", "solar"};
+  bool any = false;
+  for (uint8_t i = 0; i < peers::COUNT; i++) {
+    if (!body[keys[i]].is<const char*>()) continue;
+    any = true;
+    if (const char* why = peers::setAddress(static_cast<peers::Which>(i), body[keys[i]])) return fail(r, 400, why);
+  }
+  if (!any) return fail(r, 400, "Give power or solar");
+  done(r);
+}
+
 void handlePut(AsyncWebServerRequest* r, const String& path, JsonObject body) {
   if (path == "/api/config") return putConfig(r, body);
   if (path == "/api/wifi") return answer(r, changeWifi(body));
+  if (path == "/api/peers") return putPeers(r, body);
   const String rom = between(path, "/api/sensors/", "");
   if (rom.length() && !body["offsetF"].isNull()) return putSensorOffset(r, rom, body["offsetF"]);
   if (rom.length()) return putSensor(r, rom, body);

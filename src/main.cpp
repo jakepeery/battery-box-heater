@@ -16,6 +16,7 @@
 #include "firmware.h"
 #include "lock.h"
 #include "net.h"
+#include "peers.h"
 #include "outputs.h"
 #include "sensors.h"
 #include "templog.h"
@@ -115,6 +116,7 @@ void setup() {
   energy::begin();
   templog::begin();
   net::begin();
+  peers::begin();
   control::begin();
   web::begin();
   events::add("Started %s: %s", FIRMWARE_VERSION, resetReason());
@@ -136,6 +138,7 @@ void loop() {
     firmware::poll(millis());
     char note[120];
     while (net::takeNote(note, sizeof note)) events::add("%s", note);
+    while (peers::takeNote(note, sizeof note)) events::add("%s", note);
     display::poll(millis());
     diag::loopPass(micros() - started);
   }

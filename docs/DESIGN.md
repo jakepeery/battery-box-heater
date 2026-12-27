@@ -1,6 +1,6 @@
 # Battery bench temperature controller: design
 
-Status: firmware 0.2.19 has automatic control, WiFi, the web UI, the API, logging and probe calibration. It also has firmware rollback, WiFi changes that go back to the old network if the new one fails, the previous network as a fallback, the one device password, and three factory resets (USB console, web page, and the BOOT button with the board LED). It runs on the trailer's board with both probe buses connected. Bench tested: a wrong WiFi password, a restart and a power cut during a WiFi change, and all three factory resets. Still to test on real hardware: falling back to the previous network, heating under automatic control, the fans, and the buzzer. The heater no longer reads the battery shunt (0.2.19); see [Battery level](#battery-level-from-the-power-monitor-planned). Wiring is in [WIRING.md](WIRING.md).
+Status: firmware 0.2.20 has automatic control, WiFi, the web UI, the API, logging and probe calibration. It also has firmware rollback, WiFi changes that go back to the old network if the new one fails, the previous network as a fallback, the one device password, three factory resets (USB console, web page, and the BOOT button with the board LED), and reads the power and solar monitors over WiFi for display. It runs on the trailer's board with both probe buses connected. Bench tested: a wrong WiFi password, a restart and a power cut during a WiFi change, and all three factory resets. Still to test on real hardware: falling back to the previous network, heating under automatic control, the fans, and the buzzer. The heater no longer reads the battery shunt (0.2.19); see [Battery level](#battery-level-from-the-power-monitor-planned). Wiring is in [WIRING.md](WIRING.md).
 
 This controller keeps the trailer's two battery boxes in a safe temperature range. It heats the batteries in pairs, one pair per aluminum plate, and runs the bench cooling fans. It also estimates how much energy the heating system itself uses.
 
@@ -403,7 +403,7 @@ In the trailer, updates arrive over WiFi only, so a firmware that breaks WiFi or
 
 ### Settings backup
 
-- **Download** saves every setting, zone name, sensor assignment, and probe offset to one JSON file. Older backups with the shunt's address and `chargeDir` still restore; those entries are skipped.
+- **Download** saves every setting, zone name, sensor assignment, probe offset, and the other devices' addresses to one JSON file. Older backups with the shunt's address and `chargeDir` still restore; those entries are skipped.
 - **Restore** loads that file. It shows what will change and asks before applying. Every value is checked against the hard limits; any that fail are listed and left unchanged.
 - **Left out:** WiFi names, all passwords, and the global mode.
 - **Versions:** the file records the firmware version. Settings missing from an older file keep their current values.
@@ -429,7 +429,7 @@ Three ways, the same on every one of the owner's devices:
 | BOOT button | No | With the controller running, hold BOOT for 10 s (the OLED counts down, and letting go early cancels). When the OLED asks, let go, then press BOOT once within 10 s. Doing nothing cancels |
 | USB console | No | Type `factory-reset`, then `ERASE`. Anything else cancels |
 
-- **What happens:** all outputs turn off, then every setting, sensor assignment, WiFi detail (both saved networks and the own network's name), and the password is erased and the controller restarts into first-time setup. Nothing heats until it's set up again.
+- **What happens:** all outputs turn off, then every setting, sensor assignment, WiFi detail (both saved networks and the own network's name), the other devices' addresses, and the password is erased and the controller restarts into first-time setup. Nothing heats until it's set up again.
 - **Kept:** the firmware, temperature log, event log, and energy totals. To erase those and keep the settings, use **Erase history** on the System page.
 - **Board LED** (GPIO 2, the DevKit's blue LED), for when there's no screen: on while BOOT is held, fast flashing once it's time to let go, slow blinking while it waits for the second press, and on while erasing. It goes off if you cancel.
 - **Why two steps:** a computer connected over USB can hold the BOOT line low, and that mustn't erase anything.
@@ -458,6 +458,7 @@ These are the same libraries garage-heater-v2 uses; OneWire comes with its Dalla
 | `src/energy.*` | Energy estimate, history, totals |
 | `src/templog.*`, `src/events.*` | Temperature log and event log |
 | `src/net.*`, `src/wall_clock.*` | WiFi, setup access point, mDNS; the clock |
+| `src/peers.*` | Reads the power monitor and solar monitor over WiFi |
 | `src/web.*`, `src/api.*` | UI files and updates; the API |
 | `src/display.*`, `src/button.*`, `src/console.*` | OLED pages, BOOT button, serial commands |
 | `src/lock.h` | One lock shared by the main loop and the web server |
@@ -485,7 +486,7 @@ Startup and display behavior:
 | Events | The event log. |
 | Probes | Every probe found on each bus: address, raw reading, smoothed reading, age, and error counts. Assign each one a role and zone. Hold a probe in your hand and the one warming fastest is marked. Probes that aren't assigned, and ones that are missing, are highlighted. Every probe found is saved, assigned or not, so one that stops answering stays listed after a restart until it's removed. |
 | Test | Switch any output by hand (see [Manual output test](#manual-output-test)), next to live raw readings. |
-| System | Trailer network, WiFi mode, controller network name and password, firmware upload, settings backup and restore, reboot, erase history, factory reset, and diagnostics. |
+| System | Trailer network, WiFi mode, controller network name and password, the other trailer devices, firmware upload, settings backup and restore, reboot, erase history, factory reset, and diagnostics. |
 
 ## API
 
@@ -519,6 +520,7 @@ Every call is refused until the device password is set (see [First-time setup](#
 | POST | `/api/outputs/{name}/test` | `{"on": true, "seconds": 60, "maxPlateF": 90}`: run or stop a manual test |
 | POST | `/api/outputs/stop` | Stop every test |
 | GET / POST | `/api/setup` | Whether setup is needed. POST `{"password", "network", "networkPassword"}`: the controller network's password and, if given, the network to join. Allowed before setup, with `/api/wifi/scan` and `/api/wifi/networks` for the list of networks. |
+| GET (in `/api/status`) / PUT | `/api/peers` | Status in `/api/status` as `peers`. Change with `{"power": "<address>", "solar": "<address>"}`, either optional; empty turns one off. Needs the device password |
 | GET / PUT | `/api/wifi` | WiFi state, including `trying`, `tryLeft`, and `lastChange` during and after a network change. Change one thing per call: `network` + `password`, `ownName` + `ownPassword`, `apOnly`, or `forget`. A new `network` is tried before it's saved (see [WiFi](#wifi-updates-and-storage)) |
 | POST / GET | `/api/wifi/scan`, `/api/wifi/networks` | Look for networks, then read what was found |
 | POST | `/api/time` | Browser time sync |
@@ -540,9 +542,24 @@ Zabbix can poll `/api/status` with an HTTP agent item and JSONPath preprocessing
 
 Until 0.2.18 the heater read the Junctek KG-F itself over RS-485. The trailer power monitor (repo `trailer-power-monitor`) now reads the shunts, so 0.2.19 removed that code, its wiring (GPIO 16 and 17 are free again), the Battery page, and `/api/battery`.
 
+### Other trailer devices
+
+Since 0.2.20 the heater reads the trailer's other two boards over WiFi, **for display only**. Nothing here feeds heater control yet.
+
+| Device | Asks | Uses |
+| --- | --- | --- |
+| Power monitor (`trailer-power-monitor`) | `GET /api/power` | `battery`: volts, amps, state of charge, and the shunt's `ageSeconds` |
+| Solar monitor (`epever-solar-monitor`) | `GET /api/solar` | `total`: panel watts, charge amps, kWh today, and whether every controller answered (`complete`) |
+
+- **Addresses** are entered on the System page ("Other trailer devices") or with `PUT /api/peers`, and are saved and backed up. Empty means don't ask. There are no addresses in the code.
+- **Every 10 s,** from a task of its own, with a 2 s connect and 3 s reply limit, so a slow or missing device can't hold up control or the web pages.
+- **Stale readings are dropped:** a shunt reading older than 30 s shows as unknown, as the power monitor's design asks. Readings marked `simulated` are shown with a warning.
+- **Not answering** for 30 s clears the old readings. The event log notes the first reply, a device that stops answering (with why), and one that comes back.
+- **Reading only.** Both devices allow reading without their password, and the heater never sends them a change.
+
 Planned, in [TODO.md](../TODO.md):
 
-- **Battery voltage and charge from the power monitor over WiFi,** with its address entered on the heater's Settings page. They feed the `lowVolts` and `minSoc` stops and the power estimate's voltage. A missing or stale reading skips those stops, as now, so a WiFi outage stays harmless.
+- **Battery voltage and charge from the power monitor,** once its real readings are checked. They feed the `lowVolts` and `minSoc` stops and the power estimate's voltage. A missing or stale reading skips those stops, as now, so a WiFi outage stays harmless.
 - **Solar from the EPEVER solar monitor,** as a possible override: if the batteries are cold and heating has stopped for a drain limit, but the panels are producing well, heat anyway. Otherwise a bank that's both cold and low could stay stuck, because its BMS won't accept a charge until it warms up.
 
 ## Purchases

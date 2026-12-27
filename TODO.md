@@ -24,8 +24,9 @@ Open work for the battery box heater. Add items as they come up, and tick them o
 - [ ] Weak WiFi: the transmit signal fades and recovers. On the trailer network it has read both −42 dBm and about −80 dBm, depending on which access point it joined. Watch it once the board is mounted
 
 ## Firmware
-- [ ] Read battery voltage and charge from the trailer power monitor over WiFi:
-  - Add a Settings field for the power monitor's address
+- [x] Connect to the power monitor and solar monitor over WiFi, display only (0.2.20). Addresses are on the System page
+- [ ] Check the connection once both monitors are on the trailer WiFi. The heater is already set to ask their reserved addresses
+- [ ] Use the power monitor's battery voltage and charge, once its real shunt readings are checked:
   - Feed the low-voltage (`lowVolts`) and low-charge (`minSoc`) stops, and the power estimate's voltage
   - A missing or stale reading skips those stops, as now, so a WiFi outage stays harmless
 - [ ] Consider reading the EPEVER solar monitor too, as an override: if the batteries are cold and heating stopped for a drain limit, but the panels are producing well, heat anyway. Otherwise a bank that's both cold and low may never charge again, because the BMS won't accept a charge until the batteries warm up. Decide what "producing well" means, and whether the heaters can run from the panels while the BMS is blocking charge

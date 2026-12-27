@@ -181,7 +181,7 @@ void finishRestart() {
   if (wipeWanted) {
     // The temperature log, event log, and energy totals are kept on purpose. "shunt" holds
     // what firmware before 0.2.19 saved.
-    for (const char* space : {"cfg", "net", "probes", "shunt", "alerts", "clock"}) {
+    for (const char* space : {"cfg", "net", "probes", "shunt", "alerts", "clock", "peers"}) {
       Preferences prefs;
       if (prefs.begin(space, false)) prefs.clear();
       prefs.end();

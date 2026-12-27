@@ -82,7 +82,7 @@ The firmware is in `src/`, the control logic that the tests cover is in `lib/cor
 
 ## Status
 
-This is a rebuild of the original firmware, now on `main` (firmware 0.2.19). Automatic control, the web pages, the API, logging, probe calibration, the device password, WiFi recovery and the factory resets work on the bench. Heating under automatic control is still being tested on real hardware. Battery level comes from the separate trailer power monitor; reading it over WiFi is planned. Open work is listed in [TODO.md](TODO.md).
+This is a rebuild of the original firmware, now on `main` (firmware 0.2.20). Automatic control, the web pages, the API, logging, probe calibration, the device password, WiFi recovery and the factory resets work on the bench. Heating under automatic control is still being tested on real hardware. Battery level comes from the separate trailer power monitor; reading it over WiFi is planned. Open work is listed in [TODO.md](TODO.md).
 
 ## The original firmware
 
