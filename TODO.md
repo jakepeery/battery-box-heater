@@ -21,7 +21,7 @@ Open work for the battery box heater. Add items as they come up, and tick them o
 - [ ] The fans and the buzzer
 - [ ] The battery shunt link, on the real wiring
 - [ ] Falling back to the previous WiFi network. Only checked in unit tests: the test networks wouldn't let the heater join
-- [ ] Weak WiFi: the transmit signal fades and recovers. Signal reads −42 dBm on the trailer network now; watch it once the board is mounted
+- [ ] Weak WiFi: the transmit signal fades and recovers. On the trailer network it has read both −42 dBm and about −80 dBm, depending on which access point it joined. Watch it once the board is mounted
 
 ## Firmware
 - [ ] Reject a reused login code. The web server doesn't check Digest nonces, so someone on the same network could resend a captured login
