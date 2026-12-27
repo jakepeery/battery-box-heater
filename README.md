@@ -68,6 +68,7 @@ A new controller starts in **All off** and switches nothing on by itself until y
 | [docs/WIRING.md](docs/WIRING.md) | Power, grounding, heater zones, fans, buzzer, probe buses, the pin map, the zone worksheet, and the pre-power checklist |
 | [docs/DESIGN.md](docs/DESIGN.md) | How the control works, every setting and its default, the web pages, the full API, storage, and the design decisions |
 | [docs/BOARD.md](docs/BOARD.md) | Notes for a future circuit board |
+| [docs/LESSONS.md](docs/LESSONS.md) | What went wrong with WiFi, the password, reset and updates, and how to avoid it |
 
 ## Building and testing
 
