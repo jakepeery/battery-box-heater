@@ -487,12 +487,12 @@ pages.system = {
         const button = e.submitter;
         if (!await ask({
           title: "Change the heater's own WiFi?", yes: "Change it",
-          body: h("p", {}, `If you're connected to it now, you'll be disconnected. Rejoin "${name.value}"${password.value ? " with the new password. Your browser will ask you to log in again with it" : ""}.`),
+          body: h("p", {}, `If you're connected to it now, you'll be disconnected. Rejoin "${name.value}"${password.value ? " with the new password. The heater restarts to apply it, and your browser will ask you to log in again with it" : ""}.`),
         })) return;
         if (await doing(button, () => put("/api/wifi", { ownName: name.value, ownPassword: password.value }), "Saved")) password.value = "";
       },
     }, h("h2", {}, "The heater's own WiFi and password"),
-    h("p", { class: "dim" }, "This password is also the heater's login (user name admin) and its firmware update password. A new password applies to updates from PlatformIO after the next restart."),
+    h("p", { class: "dim" }, "This password is also the heater's login (user name admin) and its firmware update password. Changing it restarts the heater, which takes about 15 seconds with everything off, so updates from PlatformIO take the new one at once."),
     h("label", { class: "field" }, "Network name", name), h("label", { class: "field" }, "New password", password),
     h("button", { class: "primary" }, "Save"));
   },

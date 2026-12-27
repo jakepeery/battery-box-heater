@@ -139,6 +139,10 @@ void updateInstalled() {
   store(KEY_PREVIOUS, saved.previous);
 }
 
+bool otaRunningFlag = false;
+void setOtaRunning() { otaRunningFlag = true; }
+bool otaRunning() { return otaRunningFlag; }
+
 bool onTrial() { return trial; }
 
 Info info() {

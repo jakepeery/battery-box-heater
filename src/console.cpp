@@ -8,6 +8,7 @@
 
 #include "api.h"
 #include "control.h"
+#include "firmware.h"
 #include "events.h"
 #include "net.h"
 #include "outputs.h"
@@ -74,8 +75,9 @@ void answer(const char* text, uint32_t now) {
       } else if (const char* why = net::setOwnNetwork(net::info().apName, first)) {
         Serial.printf("[Password] Not changed: %s\n", why);
       } else {
-        events::add("Device password changed over USB");
         Serial.println("[Password] Changed. Use it for the heater's own WiFi and for changes on the web page");
+        control::passwordChanged("over USB");
+        if (firmware::otaRunning()) Serial.println("[Password] Restarting, so PlatformIO updates take it too");
       }
       memset(first, 0, sizeof first);
       return;
@@ -144,7 +146,12 @@ void commandLoad() {
     }
   }
   const char* ownPassword = doc["ownPassword"] | "";
+  bool passwordChanged = false;
   if (*ownPassword) {
+    char old[64];
+    net::copyPassword(old, sizeof old);
+    passwordChanged = net::setupDone() && strcmp(old, ownPassword) != 0;
+    memset(old, 0, sizeof old);
     const String name = doc["ownName"] | net::info().apName;
     if ((why = net::setOwnNetwork(name.c_str(), ownPassword))) {
       Serial.printf("[Load] failed: own network: %s\n", why);
@@ -173,6 +180,12 @@ void commandLoad() {
     Serial.printf("[Load] WiFi network saved: %s\n", network);
   }
   events::add("Set up over USB");
+  if (passwordChanged && *network && firmware::otaRunning()) {
+    // A restart now would end the network's try, so PlatformIO keeps the old password for now.
+    events::add("Device password changed over USB. PlatformIO updates take it after the next restart");
+  } else if (passwordChanged) {
+    control::passwordChanged("over USB");
+  }
   Serial.println("[Load] done");
 }
 

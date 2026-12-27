@@ -9,5 +9,5 @@ This heater is the reference for the other devices: `src/net.cpp`, `lib/core/src
 - **PlatformIO's monitor sends CR LF,** and the LF cancelled `factory-reset`. The console skips it.
 - **A factory reset loses the probe assignments.** Download a backup first. The setup page doesn't restore one: use `scripts/setup_board.py --backup` or `POST /api/restore`.
 - **It crashed once right after first-time setup,** with no backtrace. Record the USB console if it happens again.
-- **A new password reaches PlatformIO updates only after a restart.**
+- **A new password reached PlatformIO updates only after a restart,** because ArduinoOTA takes it once. Changing the password now restarts the controller (`control::passwordChanged()`), waiting out an update, except during first setup, a firmware trial, or a USB `load` that also changes the network. Not tested on the board, so the password stayed as it is.
 - **Its weak WiFi depends on which access point it joins,** and some test networks refused it. That's why the previous-network fallback is only unit-tested.

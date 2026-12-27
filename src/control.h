@@ -29,6 +29,9 @@ void setUpdating(bool updating);
 bool updating();
 // Saves the logs and restarts a moment later, so a web reply can get out first.
 void restartSoon(const char* reason);
+// Logs it, and restarts if PlatformIO updates are running: ArduinoOTA takes the password only
+// when it starts, so the old one would keep working. Not during an update or a firmware trial.
+void passwordChanged(const char* where);
 // Erases the settings, probe places, WiFi details, and passwords, then restarts.
 void factoryReset(const char* from);
 // Erases the temperature log, energy, and events, then restarts. Keeps the settings.

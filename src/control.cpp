@@ -5,6 +5,7 @@
 #include "config.h"
 #include "energy.h"
 #include "events.h"
+#include "firmware.h"
 #include "net.h"
 #include "outputs.h"
 #include "sensors.h"
@@ -30,6 +31,7 @@ BuzzerPattern buzzer;
 uint32_t lastTickAt = 0;
 bool isUpdating = false;
 bool restartWanted = false;
+bool passwordRestartWanted = false;  // after a password change, once no update is running
 bool wipeWanted = false;
 bool eraseWanted = false;
 uint32_t restartAt = 0;
@@ -223,6 +225,10 @@ void poll(uint32_t now) {
     tick(now, elapsed);
   }
   outputs::setAuto(OUT_BUZZER, buzzer.tick(alertList.urgentSounding(), alertList.warningSounding(), now));
+  if (passwordRestartWanted && !updating()) {
+    passwordRestartWanted = false;
+    restartSoon("the device password changed, so PlatformIO updates take the new one");
+  }
   if (restartWanted && static_cast<int32_t>(now - restartAt) >= 0) finishRestart();
 }
 
@@ -313,6 +319,12 @@ void restartSoon(const char* reason) {
   events::add("Restarting: %s", reason);
   restartWanted = true;
   restartAt = millis() + RESTART_DELAY_MS;
+}
+
+void passwordChanged(const char* where) {
+  events::add("Device password changed %s", where);
+  if (!firmware::otaRunning()) return;  // not started yet (first setup, or on trial): it takes the new one
+  passwordRestartWanted = true;         // poll() restarts once no update is running
 }
 
 void factoryReset(const char* from) {

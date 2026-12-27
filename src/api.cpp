@@ -639,7 +639,13 @@ const char* changeWifi(JsonObject body) {
   if (body["network"].is<const char*>()) return net::setTrailerNetwork(body["network"], body["password"] | "");
   if (body["ownName"].is<const char*>()) {
     const char* password = body["ownPassword"] | "";
-    return net::setOwnNetwork(body["ownName"], *password ? password : nullptr);
+    char old[64];
+    net::copyPassword(old, sizeof old);
+    const bool changing = *password && strcmp(old, password) != 0;
+    memset(old, 0, sizeof old);
+    const char* why = net::setOwnNetwork(body["ownName"], *password ? password : nullptr);
+    if (!why && changing) control::passwordChanged("on the web page");
+    return why;
   }
   if (body["apOnly"].is<bool>()) return net::setApOnly(body["apOnly"]);
   if (body["forget"] | false) return net::forgetTrailerNetwork();

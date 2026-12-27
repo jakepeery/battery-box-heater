@@ -54,6 +54,7 @@ static bool otaStarted = false;
 
 static void beginOta() {
   otaStarted = true;
+  firmware::setOtaRunning();
   ArduinoOTA.setHostname(net::HOSTNAME);
   char password[64];
   net::copyPassword(password, sizeof password);

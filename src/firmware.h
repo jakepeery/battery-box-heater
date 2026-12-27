@@ -30,6 +30,9 @@ void poll(uint32_t now);
 // A firmware update was written, so the running version becomes the fallback.
 void updateInstalled();
 bool onTrial();
+// PlatformIO updates (ArduinoOTA) have started. They take the device password only then.
+void setOtaRunning();
+bool otaRunning();
 Info info();
 
 }  // namespace firmware

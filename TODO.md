@@ -32,7 +32,7 @@ Open work for the battery box heater. Add items as they come up, and tick them o
   - A missing or stale reading skips those stops, as now, so a WiFi outage stays harmless
 - [ ] Consider reading the EPEVER solar monitor too, as an override: if the batteries are cold and heating stopped for a drain limit, but the panels are producing well, heat anyway. Otherwise a bank that's both cold and low may never charge again, because the BMS won't accept a charge until the batteries warm up. Decide what "producing well" means, and whether the heaters can run from the panels while the BMS is blocking charge
 - [ ] Reject a reused login code. The web server doesn't check Digest nonces, so someone on the same network could resend a captured login
-- [ ] Apply a new device password to PlatformIO updates without a restart (ArduinoOTA takes its password only once, at start)
+- [x] A new device password reaches PlatformIO updates at once: changing it restarts the controller. Reviewed and installed, but not tested by changing the password on the board (the owner keeps it as it is)
 - [ ] Match the setup network's wording to the other trailer boards, once the WiFi fallback work for them settles it
 
 ## Optional, later
