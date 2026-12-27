@@ -24,6 +24,7 @@ Open work for the battery box heater. Add items as they come up, and tick them o
 - [ ] Weak WiFi: the transmit signal fades and recovers. On the trailer network it has read both −42 dBm and about −80 dBm, depending on which access point it joined. Watch it once the board is mounted
 
 ## Firmware
+- [ ] Find a crash seen once on 2026-12-27, right after first-time setup from the setup page ("Started 0.2.20: CRASH"). Repeating the same steps with the USB console recording didn't crash, and four restores didn't either. If it happens again, record the USB console to get the backtrace
 - [x] Connect to the power monitor and solar monitor over WiFi, display only (0.2.20). Addresses are on the System page
 - [ ] Check the connection once both monitors are on the trailer WiFi. The heater is already set to ask their reserved addresses
 - [ ] Use the power monitor's battery voltage and charge, once its real shunt readings are checked:

@@ -160,7 +160,9 @@ void begin() {
   lock = xSemaphoreCreateMutex();
   Preferences prefs;
   if (prefs.begin("peers", true)) {
-    for (uint8_t w = 0; w < COUNT; w++) prefs.getString(KEYS[w], state[w].address, ADDRESS_SIZE);
+    for (uint8_t w = 0; w < COUNT; w++) {
+      if (prefs.isKey(KEYS[w])) prefs.getString(KEYS[w], state[w].address, ADDRESS_SIZE);
+    }
     prefs.end();
   }
   const uint32_t now = millis();
