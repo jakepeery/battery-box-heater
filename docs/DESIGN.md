@@ -679,9 +679,4 @@ This repo only provides the endpoints. The watchdog itself lives in the Pi proje
 
 ## Open items
 
-- **Idea: compare the plates with each other.** While both zones in a box are heating, compare how far each plate is above its own batteries and how long its pads were on. This could find a loose plate probe in warm air, which the falling check misses, and one dead pad out of two. Two plates can disagree without showing which is wrong, so use the other box as a tiebreaker. Warn only at first. Collect a few cold nights of logs from all four zones before setting limits.
-- Confirm the Weize BMS charge cutoff temperature.
-- The Junctek's Link port is free; its display has its own port. Confirm with a meter whether the two ports share the same A and B wires inside the module.
-- Check the chargers' and inverters' manuals for the air temperature where they start cutting output, and keep `fan2On` below the lowest one.
-- Confirm the switches on the plates are the 50 °C ones, are normally closed, and are rated for at least 5 A.
-- Confirm the old GPIO 13 output (an XY-MOS module) stays off during boot.
+Open work, including ideas for later, is in [TODO.md](../TODO.md).
