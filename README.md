@@ -85,7 +85,7 @@ The firmware is in `src/`, the control logic that the tests cover is in `lib/cor
 
 ## Status
 
-This is a rebuild on the `Redux-heater-only` branch. Automatic control, the web pages, the API, logging and probe calibration work on the bench. Heating under automatic control and the battery shunt are still being tested on real hardware. Open items are listed at the end of [docs/DESIGN.md](docs/DESIGN.md#open-items).
+This is a rebuild of the original firmware, now on `main` (firmware 0.2.15). Automatic control, the web pages, the API, logging and probe calibration work on the bench. Heating under automatic control and the battery shunt are still being tested on real hardware. Open items are listed at the end of [docs/DESIGN.md](docs/DESIGN.md#open-items).
 
 ## The original firmware
 

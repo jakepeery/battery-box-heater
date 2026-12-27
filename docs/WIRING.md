@@ -2,7 +2,7 @@
 
 The wiring for the battery bench temperature controller. One controller serves two boxes: box A holds batteries 1–4 and box B holds batteries 5–8. Each box has 2 aluminum plates with 2 batteries on each, and each plate is one heated zone. One pair of fans serves the whole bench. The design and control logic are in [DESIGN.md](DESIGN.md).
 
-Status: planned wiring for the `Redux-heater-only` rebuild. Items marked **VERIFY** must be checked on the real hardware before power is applied.
+Status: wiring for the rebuilt firmware. Items marked **VERIFY** must be checked on the real hardware before power is applied.
 
 ## 1. Power distribution
 
@@ -303,8 +303,8 @@ Measure each pad's cold resistance through its thermal switch before connecting 
 - [ ] Each pad reads about 5.8 Ω through its switch, and each zone about 2.9 Ω with both pads.
 - [ ] GPIO 13 output confirmed: HIGH = on, off during boot.
 - [ ] Sensor VDD/DQ/GND checked against the pinout; no sensor reversed (a reversed DS18B20 gets hot fast).
-- [ ] Single-sensor connector's DQ separated from GPIO 4 and wired to GPIO 15 (no continuity between the two connectors' DQ pins).
-- [ ] 4.7k pull-up fitted on bus B.
+- [x] Single-sensor connector's DQ separated from GPIO 4 and wired to GPIO 15 (no continuity between the two connectors' DQ pins).
+- [x] 4.7k pull-up fitted on bus B.
 - [ ] Probe leads trimmed to reach their box's junction; total cable on each bus under about 10 m.
 - [ ] First power-up uses the bring-up firmware, not automatic control.
 - [ ] Shunt link uses an isolated RS-485 adapter, with no ground wire run between the Junctek and the ESP32 (§10).

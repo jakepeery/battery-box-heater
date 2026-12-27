@@ -1,6 +1,6 @@
 # Battery bench temperature controller: design
 
-Status: firmware 0.2.2 has automatic control, WiFi, the web UI, and the API. It's tested on the bench board with no outputs switched on; heating, fans, the buzzer, and the battery shunt still need testing on real hardware. Branch `Redux-heater-only`. Wiring is in [WIRING.md](WIRING.md).
+Status: firmware 0.2.15 has automatic control, WiFi, the web UI, the API, logging, and probe calibration. It runs on the trailer's board with both probe buses connected. Heating under automatic control, the fans, the buzzer, and the battery shunt still need testing on real hardware. Wiring is in [WIRING.md](WIRING.md).
 
 This controller keeps the trailer's two battery boxes in a safe temperature range. It heats the batteries in pairs, one pair per aluminum plate, and runs the bench cooling fans. It also estimates how much energy the heating system itself uses.
 
