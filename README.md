@@ -1,34 +1,92 @@
 # battery-box-heater
 
-> **Rebuild in progress (`Redux-heater-only` branch):** 4 heated zones (one aluminum plate with 2 batteries each) plus bench fans, with a web UI and an API.
-> - Design: [docs/DESIGN.md](docs/DESIGN.md)
-> - Wiring: [docs/WIRING.md](docs/WIRING.md)
-> - Loading the firmware, first-time setup, and testing the wiring: [docs/BRINGUP.md](docs/BRINGUP.md)
-> - Notes for a future circuit board: [docs/BOARD.md](docs/BOARD.md)
->
-> Everything below this note describes the original 4-heater firmware (`battery_heater.ino`).
+An ESP32 controller that keeps a bank of LiFePO4 batteries warm enough to charge in cold weather, and runs cooling fans when they get warm. It has its own web pages, a JSON API, and Prometheus metrics, so you can set it up and watch it from a phone without changing code.
 
-Controls 4 individual battery heaters in the same heating box, each with their own temp sensor.  Setup to limit the max temp of the heaters themselves to not over-heat and melt the plastic.  Also controls up to two cooling fans and two relay outputs to turn off the solar panels and the charge controler input.
+It was built for a camp trailer with two battery boxes holding 8 × 12 V 100 Ah batteries, but the temperatures, limits and zone names can all be changed from the web page, and a zone you don't need can be turned off.
 
-Project uses an ESP32
+## What it does
 
-Temp sensors for batteries (4 sensors to be mounted under each battery)
-Temp sensor for battery box/top of batteries (one sensor on top of the batteries to measure the box temp)
+- **4 heated zones.** Each zone is an aluminum plate holding two batteries, heated by two silicone pads underneath. Every battery and every plate has its own temperature probe.
+- **Fail safe.** An output never runs on a missing or bad reading. If a probe fails, its zone uses another good probe or follows its neighbor zone, and turns off if neither works. A 50 °C thermal switch on each pad protects the batteries if the electronics fail.
+- **Limits its own battery use.** You set how many amp-hours the heaters may use in 24 hours.
+- **Fans** for the whole bench, on and off by temperature.
+- **Buzzer alarm** for problems that put the batteries at risk.
+- **Logs** temperatures, heater energy and events, with graphs and CSV downloads.
+- **Reads a Junctek KG-F battery shunt** over RS-485 (optional), so battery charge shows on the same page.
+- **Settings backup and restore,** so a spare controller can take over quickly.
 
-OLED pins 21 and 22
+## What you need
 
-Input: one-wire DS18B20 sensors GPIO 4 (all 5 sensors to be wired in parallel with one terminating resistor. 
+| Part | Notes |
+| --- | --- |
+| ESP32 DevKit V1 (WROOM-32, 30-pin) | Powered from 12 V through a small buck converter to 5 V |
+| DS18B20 waterproof probes | One per battery, one per plate, one for each box's air |
+| 12 V silicone heater pads | Two per zone |
+| XY-MOS MOSFET modules | One per zone and one per fan. They stay off while the ESP32 starts |
+| KSD301 50 °C normally-closed thermal switches | One per pad, in series with it |
+| 4.7k resistors | One pull-up per probe bus |
+| SSD1306 0.96" OLED, 12 V buzzer, 12 V fans | Optional |
+| RS-485 adapter (3.3 V, automatic direction) | Only for reading a Junctek shunt |
 
-Outputs
-1-Heater 1                   27
-2-Heater 2                   26
-3-Heater 3                   25
-4-Heater 4                   33
-5-Fan 1 - normal             19
-6-Fan 2 - dual               18
-7-Relay for solar            13
-8-Relay for 120v charger     23
+The full parts list, with the reasons behind each choice, is in [docs/DESIGN.md](docs/DESIGN.md).
 
-Un-used GPIO:
-GPIO 32, 16(RX2), 17(TX2), 
-GPI 35, 34, 39, 36 input only available (maybe for voltage some day)
+## Pins
+
+| Function | GPIO |
+| --- | --- |
+| Zones 1–4 | 27, 26, 25, 33 |
+| Fans 1 and 2 | 19, 18 |
+| Buzzer | 13 |
+| Probe bus A (box A) | 4 |
+| Probe bus B (box B) | 15 |
+| OLED SDA / SCL | 21 / 22 |
+| Shunt RS-485 RX / TX | 16 / 17 |
+| Spare output | 23 |
+
+Each probe bus needs its own 4.7k pull-up from the data line to 3.3 V. The pins are set in [include/pins.h](include/pins.h). Wiring diagrams, fusing and the pre-power checklist are in [docs/WIRING.md](docs/WIRING.md).
+
+## Getting started
+
+1. **Wire it** following [docs/WIRING.md](docs/WIRING.md), and go through its pre-power checklist. Leave the heater fuses out for now.
+2. **Load the firmware and web pages.** Install [PlatformIO](https://platformio.org/) (the VS Code extension is easiest), plug the ESP32 into USB, and run:
+
+   ```text
+   pio run -e esp32 -t upload
+   pio run -e esp32 -t uploadfs
+   ```
+
+   Later updates can be uploaded from the web page's **System** page.
+3. **Set it up.** Join the open WiFi network `battery_heater`, open `http://192.168.4.1`, pick your WiFi, and make up a password for the controller's own network. After that, open `http://batteryheater.local` on your WiFi.
+4. **Assign the probes.** On the **Probes** page, hold each probe in your hand until it's marked as warming fastest, then choose where it belongs. The **Calibrate** button sets every probe's correction at once from a glass of ice water.
+5. **Test the outputs** from the **Test** page, then put the fuses in and heat one zone at a time while you watch.
+6. **Choose Automatic** on the Home page. Stay nearby for its first full heating run.
+
+A new controller starts in **All off** and switches nothing on by itself until you choose Automatic. Steps 4 to 6 are covered in detail in [docs/BRINGUP.md](docs/BRINGUP.md).
+
+## Documentation
+
+| Document | What's in it |
+| --- | --- |
+| [docs/BRINGUP.md](docs/BRINGUP.md) | Loading the firmware, first-time setup, assigning probes, testing each output, updating over WiFi, and setting up a replacement board over USB |
+| [docs/WIRING.md](docs/WIRING.md) | Power, grounding, heater zones, fans, buzzer, probe buses, the pin map, the zone worksheet, the pre-power checklist, and the shunt connection |
+| [docs/DESIGN.md](docs/DESIGN.md) | How the control works, every setting and its default, the web pages, the full API, storage, and the design decisions |
+| [docs/BOARD.md](docs/BOARD.md) | Notes for a future circuit board |
+
+## Building and testing
+
+| Command | What it does |
+| --- | --- |
+| `pio run -e esp32` | Build the firmware |
+| `pio run -e esp32 -t buildfs` | Build the web pages (`littlefs.bin`) |
+| `pio run -e ota -t upload` | Update over WiFi from PlatformIO (needs `include/secrets.h`, see [BRINGUP.md](docs/BRINGUP.md#load-and-connect)) |
+| `pio test -e native` | Run the unit tests on your computer (needs a native GCC) |
+
+The firmware is in `src/`, the control logic that the tests cover is in `lib/core/`, and the web pages are plain HTML, CSS and JavaScript in `data/`.
+
+## Status
+
+This is a rebuild on the `Redux-heater-only` branch. Automatic control, the web pages, the API, logging and probe calibration work on the bench. Heating under automatic control and the battery shunt are still being tested on real hardware. Open items are listed at the end of [docs/DESIGN.md](docs/DESIGN.md#open-items).
+
+## The original firmware
+
+`battery_heater.ino` is the first version: 4 heaters in one box, a single probe bus on GPIO 4, two fans, and two relays that switched off the solar and charger inputs. It's kept for reference. [BRINGUP.md](docs/BRINGUP.md#put-the-original-firmware-back) explains how to put it back on a board.
