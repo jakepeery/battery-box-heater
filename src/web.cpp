@@ -21,6 +21,17 @@ constexpr uint32_t MIN_FREE = 50000;   // normally about 200000 bytes
 constexpr uint32_t MIN_BLOCK = 34000;  // the largest reply is 32 KB
 // Uploads must carry this header. Another website open in the same browser can't add it.
 constexpr char UPLOAD_HEADER[] = "X-Battery-Heater";
+// HTTP Digest login for system-level changes: user name admin, the device password.
+constexpr char LOGIN_USER[] = "admin";
+constexpr char LOGIN_REALM[] = "battery heater";
+
+bool loggedIn(AsyncWebServerRequest* r) {
+  char password[64];
+  net::copyPassword(password, sizeof password);
+  const bool ok = password[0] && r->authenticate(LOGIN_USER, password, LOGIN_REALM, false);
+  memset(password, 0, sizeof password);
+  return ok;
+}
 
 AsyncWebServer server(80);
 volatile bool uiOk = false;
@@ -30,9 +41,9 @@ const char RESCUE_PAGE[] PROGMEM =
     "<!doctype html><meta name=viewport content='width=device-width'><title>Battery heater</title>"
     "<style>body{background:#0b0b0b;color:#efefef;font:16px system-ui;padding:1rem}</style>"
     "<h1>Web files are missing</h1><p>The controller is running, but its web pages need to be uploaded. "
-    "Choose littlefs.bin.</p><input type=file id=f><button id=b>Upload</button><p id=m></p>"
+    "Choose littlefs.bin. It asks for the heater's password: user name admin.</p><input type=file id=f><button id=b>Upload</button><p id=m></p>"
     "<script>b.onclick=async()=>{if(!f.files[0])return;const d=new FormData();d.append('file',f.files[0]);"
-    "m.textContent='Uploading...';const r=await fetch('/api/update?part=ui',{method:'POST',"
+    "m.textContent='Uploading...';await fetch('/api/login');const r=await fetch('/api/update?part=ui',{method:'POST',"
     "headers:{'X-Battery-Heater':'1'},body:d});m.textContent=await r.text()}</script>";
 
 void mountUi() { uiOk = LittleFS.begin(false, "/littlefs", 8, "ui"); }
@@ -75,7 +86,12 @@ class ApiHandler : public AsyncWebHandler {
     // The setup page offers a list of networks to join.
     const bool looking = path == "/api/wifi/networks" || path == "/api/wifi/scan";
     if (!net::setupDone() && !firstPassword && !looking) return api::fail(r, 403, "Set the controller's WiFi password first");
-    if (r->method() == HTTP_GET) return api::handleGet(r, path);
+    if (r->method() == HTTP_GET) {
+      if (api::needsPassword(HTTP_GET, path, JsonObjectConst()) && !loggedIn(r)) {
+        return r->requestAuthentication(LOGIN_REALM, true);
+      }
+      return api::handleGet(r, path);
+    }
     if (r->method() != HTTP_POST && r->method() != HTTP_PUT) return api::fail(r, 405, "That isn't allowed here");
 
     // Requiring JSON also stops other websites from sending commands through the browser.
@@ -97,6 +113,9 @@ class ApiHandler : public AsyncWebHandler {
       if (!why) why = net::setOwnNetwork(net::info().apName, password);
       if (!why) events::add("First-time setup done");
       return api::answer(r, why);
+    }
+    if (!firstPassword && api::needsPassword(r->method(), path, body) && !loggedIn(r)) {
+      return r->requestAuthentication(LOGIN_REALM, true);
     }
     if (r->method() == HTTP_PUT) api::handlePut(r, path, body);
     else api::handlePost(r, path, body);
@@ -130,6 +149,10 @@ class UpdateHandler : public AsyncWebHandler {
 
   void handleRequest(AsyncWebServerRequest* r) override {
     if (!net::setupDone()) return api::fail(r, 403, "Set the controller's WiFi password first");
+    if (loginRefused_ == r) {
+      loginRefused_ = nullptr;
+      return r->requestAuthentication(LOGIN_REALM, true);
+    }
     if (trialRefused_ == r) {
       trialRefused_ = nullptr;
       const firmware::Info f = firmware::info();
@@ -148,6 +171,10 @@ class UpdateHandler : public AsyncWebHandler {
  private:
   bool start(AsyncWebServerRequest* r) {
     if (owner_ || !net::setupDone() || !r->hasHeader(UPLOAD_HEADER)) return false;
+    if (!loggedIn(r)) {
+      loginRefused_ = r;
+      return false;
+    }
     owner_ = r;
     error_ = "";
     complete_ = false;
@@ -195,6 +222,7 @@ class UpdateHandler : public AsyncWebHandler {
 
   AsyncWebServerRequest* owner_ = nullptr;
   AsyncWebServerRequest* trialRefused_ = nullptr;
+  AsyncWebServerRequest* loginRefused_ = nullptr;
   bool ui_ = false;
   bool complete_ = false;
   String error_;

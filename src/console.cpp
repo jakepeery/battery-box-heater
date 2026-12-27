@@ -32,6 +32,66 @@ uint32_t loadAt = 0;
 uint32_t csvEveryMs = 0;
 uint32_t lastCsvAt = 0;
 
+// "password" and "factory-reset" ask a question, and the next line is the answer. Recovery
+// takes the USB port, so these need no password. Design: docs/DESIGN.md, "Device password".
+enum class Ask : uint8_t { None, Password, PasswordAgain, Erase };
+constexpr uint32_t ASK_MS = 60000;
+Ask asking = Ask::None;
+uint32_t askedAt = 0;
+char newPassword[64];
+
+void askFor(Ask what, const char* question, uint32_t now) {
+  asking = what;
+  askedAt = now;
+  Serial.println(question);
+}
+
+void stopAsking() {
+  asking = Ask::None;
+  memset(newPassword, 0, sizeof newPassword);
+}
+
+// The answer to a question. Password answers are never printed.
+void answer(const char* text, uint32_t now) {
+  const Ask was = asking;
+  asking = Ask::None;  // newPassword is kept until the second answer is checked
+  switch (was) {
+    case Ask::None: return;
+    case Ask::Password:
+      if (const char* why = badNetworkPassword(text)) {
+        stopAsking();
+        Serial.printf("[Password] %s. Nothing was changed\n", why);
+        return;
+      }
+      strlcpy(newPassword, text, sizeof newPassword);
+      askFor(Ask::PasswordAgain, "[Password] Type it again, then Enter.", now);
+      return;
+    case Ask::PasswordAgain: {
+      char first[sizeof newPassword];
+      strlcpy(first, newPassword, sizeof first);
+      stopAsking();
+      if (strcmp(first, text) != 0) {
+        Serial.println("[Password] They didn't match. Nothing was changed");
+      } else if (const char* why = net::setOwnNetwork(net::info().apName, first)) {
+        Serial.printf("[Password] Not changed: %s\n", why);
+      } else {
+        events::add("Device password changed over USB");
+        Serial.println("[Password] Changed. Use it for the heater's own WiFi and for changes on the web page");
+      }
+      memset(first, 0, sizeof first);
+      return;
+    }
+    case Ask::Erase:
+      if (strcmp(text, "ERASE") != 0) {
+        Serial.println("[Reset] Cancelled. Nothing was erased");
+        return;
+      }
+      Serial.println("[Reset] Erasing the settings, WiFi details and password, then restarting");
+      control::factoryReset("factory reset from the USB console");
+      return;
+  }
+}
+
 void help() {
   Serial.print(
       "\nProbes\n"
@@ -51,6 +111,8 @@ void help() {
       "  shunt addr <1-99>       which unit to talk to\n"
       "Other\n"
       "  load <crc> <json>       set up WiFi and settings. Sent by scripts/setup_board.py\n"
+      "  password                set a new device password. Nothing else is erased\n"
+      "  factory-reset           erase every setting, WiFi detail and the password. Asks for ERASE\n"
       "  status                  web page address, outputs, memory, uptime\n"
       "  radio                   WiFi transmit power limit and signal\n"
       "  radio recalibrate       redo the radio's factory-style tuning, then restart\n\n");
@@ -324,6 +386,11 @@ void run(char* text, uint32_t now) {
     commandRadio(word[1]);
   } else if (is("status")) {
     printStatus(now);
+  } else if (is("password")) {
+    askFor(Ask::Password, "[Password] Type the new device password (8 to 63 characters), then Enter. It isn't shown.", now);
+  } else if (is("factory-reset")) {
+    askFor(Ask::Erase, "[Reset] This erases every setting, both WiFi networks, probe places and the password. Logs are kept.\n"
+                       "[Reset] Type ERASE to go ahead, or anything else to cancel.", now);
   } else {
     Serial.println("Unknown command. Type: help");
   }
@@ -332,6 +399,10 @@ void run(char* text, uint32_t now) {
 }  // namespace
 
 void poll(uint32_t now) {
+  if (asking != Ask::None && now - askedAt > ASK_MS) {
+    Serial.println("Nothing was typed for a minute, so that was cancelled");
+    stopAsking();
+  }
   if (loading && now - loadAt > LOAD_GAP_MS) {
     Serial.println("[Load] failed: the rest never arrived, so nothing was changed");
     loading = false;
@@ -354,6 +425,10 @@ void poll(uint32_t now) {
       line[length] = '\0';
       if (tooLong) {
         Serial.println("That line was too long, ignored");
+        stopAsking();
+      } else if (asking != Ask::None) {
+        if (length || asking == Ask::Erase) answer(line, now);  // not echoed: it may be a password
+        memset(line, 0, sizeof line);
       } else if (length) {
         Serial.printf("> %s\n", line);
         run(line, now);
@@ -365,7 +440,7 @@ void poll(uint32_t now) {
     } else if (c >= ' ' && c <= '~') {
       if (length < sizeof line - 1) {
         line[length++] = c;
-        if (length == 5 && strncasecmp(line, "load ", 5) == 0) {
+        if (asking == Ask::None && length == 5 && strncasecmp(line, "load ", 5) == 0) {
           length = 0;
           loading = true;
           loadAt = now;

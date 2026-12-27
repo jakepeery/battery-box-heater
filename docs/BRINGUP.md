@@ -16,7 +16,7 @@ pio device monitor -p COM4
 
 The second line installs the web pages. Later updates can go through the web page's System page instead: `firmware.bin` and `littlefs.bin` from `.pio/build/esp32/`. Install `littlefs.bin` first, then `firmware.bin`. A new firmware is on trial for its first few minutes: if it can't reach WiFi and answer web requests, the controller goes back to the previous firmware by itself. See [Firmware rollback](DESIGN.md#firmware-rollback).
 
-**Updating over WiFi from PlatformIO.** Before the USB upload above, copy `include/secrets.example.h` to `include/secrets.h` and choose a password, so the firmware includes it. After that, with the computer on the same WiFi as the controller:
+**Updating over WiFi from PlatformIO.** Copy `include/secrets.example.h` to `include/secrets.h` and put the heater's device password in it (the one set at first-time setup). Only the PC uses it; the firmware has no password built in. Then, with the computer on the same WiFi as the controller:
 
 ```text
 pio run -e ota -t upload
@@ -139,7 +139,11 @@ For a new or replacement ESP32. It sets the controller's own WiFi password, join
 - Nothing is changed if the data arrives damaged or the backup can't be used.
 - The mode isn't in the backup, so a new board stays at All off until you choose Automatic.
 
-Anyone who can plug into the board's USB port can do this too, which is also how to recover from a forgotten password.
+Anyone who can plug into the board's USB port can do this too, which is also how to recover from a forgotten password. Changes on the web page ask for the device password, with user name `admin`.
+
+**Forgotten password, nothing erased:** in the serial console (`pio device monitor -p COM4`), type `password`, then the new one twice. It isn't shown.
+
+**Factory reset:** from the System page (needs the password), with the BOOT button, or by typing `factory-reset` and then `ERASE` in the serial console. See [Factory reset](DESIGN.md#factory-reset).
 
 ## Put the original firmware back
 

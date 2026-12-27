@@ -8,6 +8,10 @@ namespace api {
 
 constexpr char JSON_TYPE[] = "application/json";
 
+// Whether a request needs the device password: every system-level change does. Readings,
+// stopping an output, and silencing an alarm never do. Design: docs/DESIGN.md, "Device password".
+bool needsPassword(WebRequestMethodComposite method, const String& path, JsonObjectConst body);
+
 void handleGet(AsyncWebServerRequest* r, const String& path);
 void handlePut(AsyncWebServerRequest* r, const String& path, JsonObject body);
 void handlePost(AsyncWebServerRequest* r, const String& path, JsonObject body);

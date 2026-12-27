@@ -27,6 +27,10 @@ struct Saved {
   char password[64] = "";
   bool apOnly = false;
   bool proven = false;  // this name and password have worked
+  // The network saved before this one. Kept only if it worked, and tried before the
+  // controller's own network when this one can't be joined.
+  char prevName[33] = "";
+  char prevPassword[64] = "";
 };
 
 // Survives a software restart, but not a power loss.
@@ -62,6 +66,7 @@ volatile bool rebootHeld = false;
 volatile bool joinFailed = false;
 volatile bool joinHeard = false;
 volatile uint8_t lastReason = 0;  // why the last join failed
+volatile bool associated = false;  // an access point let it in, since the try started
 bool wifiReboot = false;
 // Only the WiFi task uses these.
 WifiPolicy policy;
@@ -82,6 +87,21 @@ void saveProven() {
   if (!prefs.begin("net", false)) return;
   prefs.putBool("proven", saved.proven);
   prefs.end();
+}
+
+// The caller holds the mutex.
+void savePrevious() {
+  save("prevName", saved.prevName);
+  save("prevPass", saved.prevPassword);
+}
+
+// A network that has worked becomes the previous one when another is saved. The caller holds
+// the mutex.
+void keepAsPrevious(const Saved& old) {
+  if (!old.proven || !old.name[0]) return;
+  strlcpy(saved.prevName, old.name, sizeof saved.prevName);
+  strlcpy(saved.prevPassword, old.password, sizeof saved.prevPassword);
+  savePrevious();
 }
 
 void markChanged() {
@@ -106,6 +126,7 @@ void logLink(WiFiEvent_t event, WiFiEventInfo_t info) {
   char address[18];
   snprintf(address, sizeof address, "%02X:%02X:%02X:%02X:%02X:%02X", a[0], a[1], a[2], a[3], a[4], a[5]);
   if (joined) {
+    associated = true;
     Serial.printf("[WiFi] joined access point %s, channel %u\n", address, info.wifi_sta_connected.channel);
     return;
   }
@@ -189,16 +210,22 @@ void startNameService() {
   }
 }
 
-void act(WifiAction a, const Saved& s) {
+void act(WifiAction a, const Saved& s, bool previous) {
+  // The previous network, while the saved one can't be joined.
+  Saved use = s;
+  if (previous) {
+    strlcpy(use.name, s.prevName, sizeof use.name);
+    strlcpy(use.password, s.prevPassword, sizeof use.password);
+  }
   switch (a) {
     case WifiAction::None: return;
     case WifiAction::StartStation:
-      Serial.println("[WiFi] joining the saved network");
-      startStation(s);
+      Serial.printf("[WiFi] joining the %s network\n", previous ? "previous" : "saved");
+      startStation(use);
       break;
     case WifiAction::RetryJoin:
       WiFi.disconnect();
-      WiFi.begin(s.name, s.password);
+      WiFi.begin(use.name, use.password);
       break;
     case WifiAction::StartAp: startAp(s); break;
     case WifiAction::Reboot: {
@@ -292,8 +319,9 @@ void note(const char* format, ...) {
 // Why a join failed, in words.
 const char* reasonText(uint8_t reason) {
   switch (reason) {
-    case 0: return "no reply";
+    case 0: return associated ? "it joined but got no address" : "no reply";
     case WIFI_REASON_NO_AP_FOUND: return "network not found";
+    case WIFI_REASON_AUTH_EXPIRE: return "the access point didn't answer: out of range, or it's blocking the heater";
     case WIFI_REASON_AUTH_FAIL:
     case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
     case WIFI_REASON_HANDSHAKE_TIMEOUT:
@@ -316,7 +344,9 @@ void checkTrial(WifiState state, uint32_t now) {
     save("name", saved.name);
     save("pass", saved.password);
     saveProven();
-    note("Joined %s after %u s, so it's saved", saved.name, spent);
+    keepAsPrevious(before);
+    save("tryName", "");
+    note("Joined %s after %u s, so it's saved. %s is kept as the previous network", saved.name, spent, before.name);
     return;
   }
   // Giving up on the join brings up the setup network. Go back instead of waiting there.
@@ -325,9 +355,29 @@ void checkTrial(WifiState state, uint32_t now) {
     note("Couldn't join %s within %u s (%s). Went back to %s", saved.name, spent, reasonText(lastReason),
          before.name);
     saved = before;
+    save("tryName", "");
     refreshInfo();
     markChanged();
   }
+}
+
+// The saved network couldn't be joined but the previous one could, so they change places. The
+// one that failed stays as the previous network only if it has worked before. The caller holds
+// the mutex.
+void switchToPrevious() {
+  const Saved old = saved;
+  strlcpy(saved.name, old.prevName, sizeof saved.name);
+  strlcpy(saved.password, old.prevPassword, sizeof saved.password);
+  saved.proven = true;
+  saved.prevName[0] = saved.prevPassword[0] = '\0';
+  keepAsPrevious(old);
+  if (!old.proven) savePrevious();  // cleared
+  save("name", saved.name);
+  save("pass", saved.password);
+  saveProven();
+  refreshInfo();
+  note("Couldn't reach %s (%s), so it joined %s, the previous network, and uses it now", old.name,
+       reasonText(lastReason), saved.name);
 }
 
 // Remembers that this name and password work, so a later refusal is treated as temporary.
@@ -362,12 +412,22 @@ void task(void*) {
     in.proven = s.proven;
     in.linkUp = WiFi.status() == WL_CONNECTED;
     in.haveNetwork = s.name[0] != '\0';
+    {
+      Guard g;
+      in.havePrevious = s.prevName[0] != '\0' && !trying;  // a try has its own way back
+    }
     in.apOnly = s.apOnly;
     in.phoneOnAp = (WiFi.getMode() & WIFI_AP) && WiFi.softAPgetStationNum() > 0;
     in.busy = rebootHeld || outputs::anyOn();
 
     if (first) Serial.printf("[WiFi] %s\n", in.haveNetwork ? "a network is saved" : "no network is saved");
-    act(first || apply ? policy.begin(in, now) : policy.tick(in, now), s);
+    const WifiAction action = first || apply ? policy.begin(in, now) : policy.tick(in, now);
+    bool skip = false;
+    if (action == WifiAction::StartAp) {
+      Guard g;
+      skip = trying;  // checkTrial puts the old network back instead
+    }
+    if (!skip) act(action, s, policy.onPrevious());
     first = false;
 
     const WifiState state = policy.state();
@@ -375,6 +435,11 @@ void task(void*) {
     {
       Guard g;
       checkTrial(state, now);
+      if (state == WifiState::Connected && policy.onPrevious()) {
+        switchToPrevious();
+        policy.previousJoined();
+        s = saved;
+      }
     }
     pollScan(s);
     {
@@ -411,6 +476,7 @@ void task(void*) {
 void refreshInfo() {
   strlcpy(current.apName, saved.apName, sizeof current.apName);
   strlcpy(current.network, saved.name, sizeof current.network);
+  strlcpy(current.previous, saved.prevName, sizeof current.previous);
   current.apOnly = saved.apOnly;
   current.passwordSet = saved.apPassword[0] != '\0';
 }
@@ -431,6 +497,17 @@ void begin() {
     if (prefs.isKey("pass")) prefs.getString("pass", saved.password, sizeof saved.password);
     saved.apOnly = prefs.getBool("apOnly", false);
     saved.proven = prefs.getBool("proven", false);
+    if (prefs.isKey("prevName")) prefs.getString("prevName", saved.prevName, sizeof saved.prevName);
+    if (prefs.isKey("prevPass")) prefs.getString("prevPass", saved.prevPassword, sizeof saved.prevPassword);
+    char tried[33] = "";
+    if (prefs.isKey("tryName")) prefs.getString("tryName", tried, sizeof tried);
+    if (tried[0]) {
+      prefs.remove("tryName");
+      // Nothing of the try was saved, so it starts on the old network.
+      Guard g;
+      note("A restart ended the try of %s, so %s is still the saved network", tried,
+           saved.name[0] ? saved.name : "no network");
+    }
     prefs.end();
   }
   if (badNetworkName(saved.apName)) strlcpy(saved.apName, DEFAULT_AP_NAME, sizeof saved.apName);
@@ -494,10 +571,12 @@ const char* setTrailerNetwork(const char* name, const char* password) {
   }
   Guard g;
   if (!strcmp(name, saved.apName)) return "That's the heater's own network. Choose the one it should join";
-  if (trying || changed) return "A WiFi change is still being tried. Wait for its result";
+  // Only a try blocks another change. A change still waiting its 2 s to apply doesn't: setup over
+  // USB sets the password and the network one straight after the other.
+  if (trying) return "A WiFi change is still being tried. Wait for its result";
   if (rebootHeld) return "An update is running. Try again after it";
-  // Try it first if there's a working network to come back to. Nothing is saved until it joins.
-  if (saved.name[0] && saved.proven && !saved.apOnly) {
+  // Try it first if it's joined to a network that works now. Nothing is saved until it joins.
+  if (saved.name[0] && saved.proven && !saved.apOnly && current.state == WifiState::Connected) {
     before = saved;
     strlcpy(saved.name, name, sizeof saved.name);
     strlcpy(saved.password, password, sizeof saved.password);
@@ -505,6 +584,8 @@ const char* setTrailerNetwork(const char* name, const char* password) {
     trying = true;
     tryLeftOld = false;
     lastReason = 0;
+    associated = false;
+    save("tryName", name);  // only the name, so the next start can say a restart ended the try
     tryStartedAt = millis();
     refreshInfo();
     markChanged();
@@ -512,12 +593,14 @@ const char* setTrailerNetwork(const char* name, const char* password) {
          before.name);
     return nullptr;
   }
+  const Saved old = saved;
   strlcpy(saved.name, name, sizeof saved.name);
   strlcpy(saved.password, password, sizeof saved.password);
   saved.proven = false;
   save("name", name);
   save("pass", password);
   saveProven();
+  keepAsPrevious(old);
   refreshInfo();
   markChanged();
   return nullptr;
@@ -540,9 +623,11 @@ const char* forgetTrailerNetwork() {
   Guard g;
   if (trying) return "A WiFi change is still being tried. Wait for its result";
   saved.name[0] = saved.password[0] = '\0';
+  saved.prevName[0] = saved.prevPassword[0] = '\0';  // forgetting means stop joining anything
   saved.proven = false;
   save("name", "");
   save("pass", "");
+  savePrevious();
   saveProven();
   refreshInfo();
   markChanged();
@@ -572,6 +657,11 @@ bool takeNote(char* out, size_t size) {
   memmove(notes[0], notes[1], sizeof notes[0] * (MAX_NOTES - 1));
   noteCount--;
   return true;
+}
+
+void copyPassword(char* out, size_t size) {
+  Guard g;
+  strlcpy(out, saved.apPassword, size);
 }
 
 }  // namespace net

@@ -22,7 +22,29 @@ uint32_t stepAt = 0;
 char text[64];
 }  // namespace
 
-void begin() { pinMode(PIN_BOOT_BUTTON, INPUT_PULLUP); }
+// The board LED shows the factory reset steps on a board with no screen: on while BOOT is held,
+// fast flashing once it's time to let go, slow blinking while it waits for the second press,
+// and on while erasing.
+constexpr uint32_t LET_GO_FLASH_MS = 100;
+constexpr uint32_t PRESS_AGAIN_BLINK_MS = 500;
+
+void showLed(uint32_t now) {
+  bool on = false;
+  switch (step) {
+    case Step::Idle: break;
+    case Step::Held: on = true; break;
+    case Step::WaitRelease: on = (now / LET_GO_FLASH_MS) % 2; break;
+    case Step::Confirm: on = (now / PRESS_AGAIN_BLINK_MS) % 2; break;
+    case Step::Done: on = true; break;
+  }
+  digitalWrite(PIN_LED, on ? HIGH : LOW);
+}
+
+void begin() {
+  pinMode(PIN_BOOT_BUTTON, INPUT_PULLUP);
+  pinMode(PIN_LED, OUTPUT);
+  digitalWrite(PIN_LED, LOW);
+}
 
 void poll(uint32_t now) {
   if (now - lastCheckAt < CHECK_EVERY_MS) return;
@@ -66,6 +88,7 @@ void poll(uint32_t now) {
       break;
     case Step::Done: break;
   }
+  showLed(now);
 }
 
 const char* message(uint32_t now) {

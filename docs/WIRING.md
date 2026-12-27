@@ -261,7 +261,8 @@ This module's header order is **SDA, SCL, GND, VCC**. Many other SSD1306 modules
 | Free | 32 | D32 | Usable as an output (no connector on the board) |
 | Free (avoid for outputs) | 14 | D14 | Pulses briefly at boot |
 | Free (input only) | 34, 35, 36, 39 | D34, D35, VP, VN | Reserved for future sensing |
-| Do not use | 0, 2, 5, 12 | | Strapping pins |
+| Board LED | 2 | | The DevKit's own LED, used for the BOOT button's factory reset steps. Nothing else may be wired to it |
+| Do not use | 0, 5, 12 | | Strapping pins (0 is the BOOT button) |
 | Do not use | 1, 3 | TX0, RX0 | USB serial |
 | Do not use | 6–11 | | Flash; not on the header |
 

@@ -352,6 +352,7 @@ pages.system = {
     const state = { connected: "Connected to the trailer", connecting: "Joining the trailer's WiFi", own: "Using the heater's own WiFi", "own-only": "Using the heater's own WiFi" }[w.state];
     show(this.wifi, facts([["Status", state], ["Address", w.ip], w.network && ["Trailer network", w.network], ["Own network", w.ownName],
       w.signal !== undefined && ["Signal", `${w.signal} dBm, ${w.signal > -60 ? "strong" : w.signal > -72 ? "good" : "weak"}`],
+      w.previous && ["Previous network", `${w.previous}, tried if ${w.network || "the saved one"} can't be joined`],
       w.trying && ["Trying", `${w.trying}, ${duration(w.tryLeft)} left`],
       w.lastChange && ["Last change", w.lastChange]]));
     show(this.mode, choice("WiFi mode", [[false, "Join the trailer"], [true, "Own WiFi only"]], w.apOnly, (apOnly, button) => this.setMode(apOnly, button)),
@@ -519,6 +520,12 @@ pages.system = {
     const part = /littlefs|spiffs/i.test(chosen.name) ? "ui" : /firmware/i.test(chosen.name) ? "firmware" : "";
     if (!part) return toast("The file must be firmware.bin or littlefs.bin", true);
     if (!await ask({ title: `Install ${chosen.name}?`, yes: "Install", body: h("p", {}, "Everything turns off, then the controller restarts. Don't turn off its power.") })) return;
+    // Log in first, so the file isn't sent twice.
+    try {
+      await request("GET", "/api/login", undefined, "json", 120000);
+    } catch (e) {
+      return toast(e.message, true);
+    }
     button.disabled = true;
     bar.hidden = false;
     const data = new FormData();

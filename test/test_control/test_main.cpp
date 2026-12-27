@@ -840,6 +840,43 @@ static void test_wifi_keeps_trying_a_network_that_refuses() {
   TEST_ASSERT_UINT32_WITHIN(1000, WifiPolicy::JOIN_MS, joinTime(true, false));  // maybe a wrong password
 }
 
+static void test_wifi_tries_the_previous_network_before_its_own() {
+  WifiPolicy w;
+  WifiInputs in;
+  in.haveNetwork = in.havePrevious = true;
+  w.begin(in, 0);
+  TEST_ASSERT_FALSE(w.onPrevious());
+  uint32_t t = 1000;
+  for (; t <= WifiPolicy::JOIN_MS + 1000; t += 1000) {
+    if (w.tick(in, t) == WifiAction::StartStation) break;
+  }
+  TEST_ASSERT_TRUE(w.onPrevious());  // the saved one gave up, so the previous one is next
+  TEST_ASSERT_TRUE(w.state() == WifiState::Connecting);
+  bool ap = false;
+  for (t += 1000; t <= 2 * WifiPolicy::JOIN_MS + 3000 && !ap; t += 1000) ap = w.tick(in, t) == WifiAction::StartAp;
+  TEST_ASSERT_TRUE(ap);  // then its own network
+  TEST_ASSERT_FALSE(w.onPrevious());
+  bool again = false;  // and later the saved one again
+  for (; t < HOUR && !again; t += 1000) again = w.tick(in, t) == WifiAction::StartStation;
+  TEST_ASSERT_TRUE(again);
+  TEST_ASSERT_FALSE(w.onPrevious());
+}
+
+static void test_wifi_stays_on_the_previous_network_once_joined() {
+  WifiPolicy w;
+  WifiInputs in;
+  in.haveNetwork = in.havePrevious = true;
+  w.begin(in, 0);
+  uint32_t t = 1000;
+  for (; !w.onPrevious() && t < HOUR; t += 1000) w.tick(in, t);
+  in.linkUp = true;
+  w.tick(in, t);
+  TEST_ASSERT_TRUE(w.state() == WifiState::Connected);
+  TEST_ASSERT_TRUE(w.onPrevious());  // the caller swaps the two networks now
+  w.previousJoined();
+  for (t += 1000; t < 2 * HOUR; t += 1000) TEST_ASSERT_TRUE(w.tick(in, t) == WifiAction::None);
+}
+
 static void test_wifi_gives_up_on_a_stuck_attempt() {
   WifiPolicy w;
   WifiInputs in;
@@ -948,6 +985,8 @@ int main() {
   RUN_TEST(test_wifi_never_reboots_while_busy_or_in_ap_mode);
   RUN_TEST(test_wifi_recovers_after_a_drop);
   RUN_TEST(test_wifi_keeps_trying_a_network_that_refuses);
+  RUN_TEST(test_wifi_tries_the_previous_network_before_its_own);
+  RUN_TEST(test_wifi_stays_on_the_previous_network_once_joined);
   RUN_TEST(test_wifi_gives_up_on_a_stuck_attempt);
   RUN_TEST(test_wifi_moves_to_a_much_stronger_access_point);
   RUN_TEST(test_wifi_stays_put_on_a_good_signal);

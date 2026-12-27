@@ -1,6 +1,6 @@
 # Battery bench temperature controller: design
 
-Status: firmware 0.2.17 has automatic control, WiFi, the web UI, the API, logging, probe calibration, firmware rollback, and WiFi changes that go back to the old network if the new one fails. It runs on the trailer's board with both probe buses connected. Heating under automatic control, the fans, the buzzer, and the battery shunt still need testing on real hardware. Wiring is in [WIRING.md](WIRING.md).
+Status: firmware 0.2.18 has automatic control, WiFi, the web UI, the API, logging, probe calibration, firmware rollback, WiFi changes that go back to the old network if the new one fails, and the one device password. It runs on the trailer's board with both probe buses connected. Heating under automatic control, the fans, the buzzer, and the battery shunt still need testing on real hardware. Wiring is in [WIRING.md](WIRING.md).
 
 This controller keeps the trailer's two battery boxes in a safe temperature range. It heats the batteries in pairs, one pair per aluminum plate, and runs the bench cooling fans. It also estimates how much energy the heating system itself uses.
 
@@ -312,7 +312,7 @@ Settings are stored with the ESP32 `Preferences` library (NVS) and edited on the
 
 **Adjustable:** every threshold and time in this document, modes, zone names, sensor assignments, zone resistances, fan currents, `busVolts`, baseline current, and WiFi.
 
-**Fixed in firmware:** pin assignments, the watchdog time, and the hard limits below. The API has no login, so the firmware checks every change against these limits and rejects anything outside them, with a message saying why. An invalid stored value falls back to its default.
+**Fixed in firmware:** pin assignments, the watchdog time, and the hard limits below. The firmware checks every change against these limits, even with the password, and rejects anything outside them, with a message saying why. An invalid stored value falls back to its default.
 
 | Setting | Default | Allowed |
 | --- | --- | --- |
@@ -357,6 +357,7 @@ WiFi works the same way as `garage-heater-v2` (its `src/webserver.cpp`), which h
 Each time the controller's own network starts, it first looks around for about 2 s and uses the quietest of channels 1, 6, and 11.
 
 - **No stored network:** stays in `AP_SETUP` indefinitely.
+- **Previous network:** when a new trailer network is saved, the one before it is kept as the previous network, if it had worked. When the saved one can't be joined, the previous one is tried before the controller's own network, then both are tried again after each 2 min on its own network. Whichever joins becomes the saved one, and the other becomes the previous one if it has worked. Forgetting the trailer network forgets both.
 - **Changing the trailer network:** if the current one has worked before, the new one is tried first and saved only once the controller has joined it. It counts as joined when connected with an address to that network name, after the old connection has ended. If the join gives up (the controller would bring up its own network) or 3 minutes pass, the old network is put back, with no restart. A restart during the try comes back on the old network, because nothing new was saved. Another WiFi change, or one during an update, is refused until the try ends. The try, its result, and why a join failed (for example "the password was refused" or "network not found") go in the event log, and `/api/wifi` and the System page show the network being tried, the time left, and how the last change went. With no working network to come back to, the new one is saved at once, as during first-time setup. Why: in the trailer, a mistyped password would otherwise leave the controller on its own network, which only someone on site can reach.
 - **Long outage:** after 30 min offline with a stored network, the controller reboots, but only when no zone is heating, only once per outage, and without the boot chirp. Retrying carries on after the reboot. It never reboots for this in `AP_ONLY`.
 - **Station settings:**
@@ -371,7 +372,7 @@ Each time the controller's own network starts, it first looks around for about 2
 - **Controller network settings:** name (1–32 characters) and password (8–63 characters), both changeable at any time from the WiFi page. Changing either one disconnects your phone, so the page first shows the new details to reconnect with.
 - **Hostname and mDNS:** `batteryHeater`, so the UI is at `http://batteryHeater.local`.
 - **Updates:** OTA from PlatformIO (`espota`) and `.bin` upload through the web UI. All heaters turn off first. Progress shows on the OLED. The watchdog is fed during transfer. A new firmware must pass a check, or the previous one comes back (see [Firmware rollback](#firmware-rollback)).
-- **OTA password:** kept in the untracked `include/secrets.h` (copy `include/secrets.example.h`). The `ota` build environment reads it from there. OTA works only after the controller's WiFi password is set. Without the file, OTA from PlatformIO is left out and updates go through the web UI or USB. This differs from garage-heater-v2, which has its password in the source.
+- **PlatformIO updates (`espota`):** checked against the device password. The firmware contains no password. The PC keeps its copy in the untracked `include/secrets.h` (copy `include/secrets.example.h`), and the `ota` build stops with a message if it's missing. They work only once setup is done. ArduinoOTA takes its password only once, so after the device password changes, they need the new one after the next restart.
 - **Flash layout:** a custom partition table keeps the logs and history in their own LittleFS partition, so updating the UI files doesn't erase them. Set this before the first install, because changing it later needs a USB flash.
 - **Watchdog:** task watchdog at 30 s.
 - **Boot log:** chip, heap, and flash information.
@@ -410,15 +411,29 @@ In the trailer, updates arrive over WiFi only, so a firmware that breaks WiFi or
 - **Versions:** the file records the firmware version. Settings missing from an older file keep their current values.
 - **Replacing the controller:** flash the spare, then run `scripts/setup_board.py` over USB to set its password, join the WiFi, and restore the file in one step. See [BRINGUP.md](BRINGUP.md#set-up-a-board-over-usb). It can also be done from the web page: set the password, then restore the file. The probes keep their addresses, so the assignments still match.
 
+### Device password
+
+One password per controller, chosen at first-time setup (8 to 63 characters). There's no default and no other password.
+
+- **It protects** the controller's own network (the rescue network) and every system-level change: WiFi changes, settings, probe places and offsets, removing a probe, Automatic mode, turning a zone or test output on, firmware and web page updates, restart, erasing history, resetting energy totals, factory reset, and downloading or restoring a backup.
+- **Open without it:** every reading, status, history, and log; stopping (All off, Heat off, a zone off, stopping a test); silencing or clearing an alert; looking for probes or networks; resetting probe counts; and the browser's clock sync. Stopping something never waits for a password.
+- **How it's asked for:** HTTP Digest authentication, user name `admin`. The browser asks the first time and remembers it. Checked on the controller for every such request, from any network, including the rescue network. `GET /api/login` only checks it, so the page can ask before a long upload.
+- **Never** shown, logged, put in a backup, or echoed on the serial console.
+- **Forgotten:** the USB console command `password` sets a new one and erases nothing. It asks for it twice and doesn't print it. `scripts/setup_board.py` does the same. Recovery always needs the USB port, never the network.
+
 ### Factory reset
 
-Use the System page, or the ESP32's BOOT button:
+Three ways, the same on every one of the owner's devices:
 
-1. With the controller running, hold BOOT for 10 s. The OLED counts down. Letting go early cancels.
-2. When the OLED asks, let go, then press BOOT once within 10 s to confirm. Doing nothing cancels.
+| Way | Needs the password | Steps |
+|---|---|---|
+| Web page | Yes | System page, Factory reset, then type `ERASE` |
+| BOOT button | No | With the controller running, hold BOOT for 10 s (the OLED counts down, and letting go early cancels). When the OLED asks, let go, then press BOOT once within 10 s. Doing nothing cancels |
+| USB console | No | Type `factory-reset`, then `ERASE`. Anything else cancels |
 
-- **What happens:** all outputs turn off, then every setting, sensor assignment, WiFi detail, and password is erased and the controller restarts into first-time setup. Nothing heats until it's set up again.
+- **What happens:** all outputs turn off, then every setting, sensor assignment, WiFi detail (both saved networks and the own network's name), and the password is erased and the controller restarts into first-time setup. Nothing heats until it's set up again.
 - **Kept:** the firmware, temperature log, event log, and energy totals. To erase those and keep the settings, use **Erase history** on the System page.
+- **Board LED** (GPIO 2, the DevKit's blue LED), for when there's no screen: on while BOOT is held, fast flashing once it's time to let go, slow blinking while it waits for the second press, and on while erasing. It goes off if you cancel.
 - **Why two steps:** a computer connected over USB can hold the BOOT line low, and that mustn't erase anything.
 - **Don't hold BOOT while pressing EN or applying power.** That puts the ESP32 in its USB flashing mode. If it happens, press EN alone.
 - A short press still silences the active alerts. EN only restarts the chip, so the firmware can't use it.
@@ -478,13 +493,14 @@ Startup and display behavior:
 
 ## API
 
-Every call is refused until the controller network's password is set (see [First-time setup](#first-time-setup)). After that there's no login in v1, because it runs on the trailer's network or the controller's own password-protected one. Every `POST` and `PUT` must be `application/json`, which stops other websites open in your browser from sending commands. Token auth for write endpoints is planned later (see the deferred list).
+Every call is refused until the device password is set (see [First-time setup](#first-time-setup)). After that, system-level changes need it, as HTTP Digest with user name `admin` (see [Device password](#device-password)), and readings, stopping, and silencing don't. Every `POST` and `PUT` must be `application/json`, which stops other websites open in your browser from sending commands.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/status` | Temperatures, states, alerts, outputs, mode, uptime, WiFi, and the firmware trial and fallback |
 | GET | `/api/config` | Settings, with defaults and allowed ranges |
 | PUT | `/api/config` | `{"settings": {"heatOn": 41}, "zoneNames": [...4]}`, either part optional. If any value is refused, nothing changes. |
+| GET | `/api/login` | Checks the device password and does nothing else |
 | GET | `/api/diagnostics` | Memory, how busy the main loop is, how long answers take, and WiFi drops |
 | GET | `/api/sensors` | Every probe: ROM address, role, raw and smoothed readings, age, and error counts |
 | PUT | `/api/sensors/{rom}` | `{"role": "p1"}`: assign a place (`p1`–`p4`, `b1`–`b8`, `airA`, `airB`), or `""` for none. `{"offsetF": -1.5}`: set the probe's correction, from -10 to 10. Send one or the other. |
@@ -523,7 +539,6 @@ Zabbix can poll `/api/status` with an HTTP agent item and JSONPath preprocessing
 
 - Sensor auto-map (run one zone, find the sensors that warm up).
 - Limit on zones running at once, and staggered zone timing.
-- Token auth on write endpoints.
 - Heating only when solar or shore power is present (free input pins are reserved for it).
 
 ## Battery shunt (Junctek KG-F)

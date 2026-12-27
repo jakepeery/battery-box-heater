@@ -15,6 +15,7 @@ struct Info {
   bool passwordSet = false;  // the controller's own network has a password
   char apName[33] = "";
   char network[33] = "";  // saved trailer network, empty if none
+  char previous[33] = "";  // the one saved before it, which worked, empty if none
   char ip[16] = "";
   int8_t signal = 0;  // dBm, only while connected
   uint16_t drops = 0;  // times the trailer's WiFi was lost since the start
@@ -35,6 +36,10 @@ void begin();
 Info info();
 // Until the owner sets a password, nothing may be controlled.
 bool setupDone();
+// The device password: the controller network's password, which also guards every system-level
+// change (docs/DESIGN.md, "Device password"). Only for checking a login or an update. Never
+// show it, log it, or put it in a reply or a backup.
+void copyPassword(char* out, size_t size);
 
 // These check the values, save them, and apply them 2 s later, so the reply to the
 // browser gets out first. They return nullptr, or why they were refused.

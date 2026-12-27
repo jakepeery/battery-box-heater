@@ -3,11 +3,7 @@
 #include <esp_system.h>
 #include <esp_task_wdt.h>
 
-#if __has_include("secrets.h")
 #include <ArduinoOTA.h>
-
-#include "secrets.h"
-#endif
 
 #include "button.h"
 #include "config.h"
@@ -51,10 +47,18 @@ static void logBoot() {
                 ESP.getFreeHeap(), ESP.getPsramSize());
 }
 
+// PlatformIO updates are checked against the device password. The PC's copy is in its untracked
+// include/secrets.h (scripts/ota_password.py). ArduinoOTA takes a password only once, before it
+// starts, so this starts once setup is done, and a later change applies after a restart.
+static bool otaStarted = false;
+
 static void beginOta() {
-#ifdef OTA_PASSWORD
+  otaStarted = true;
   ArduinoOTA.setHostname(net::HOSTNAME);
-  ArduinoOTA.setPassword(OTA_PASSWORD);
+  char password[64];
+  net::copyPassword(password, sizeof password);
+  ArduinoOTA.setPassword(password);  // kept only as its MD5
+  memset(password, 0, sizeof password);
   ArduinoOTA.setMdnsEnabled(false);  // the WiFi code announces the name already
   // Rides out lost packets. It may wait this long 4 times in a row, which must stay under WATCHDOG_S.
   ArduinoOTA.setTimeout(5000);
@@ -89,7 +93,6 @@ static void beginOta() {
     web::startPages();
   });
   ArduinoOTA.begin();
-#endif
 }
 
 void setup() {
@@ -116,7 +119,6 @@ void setup() {
   net::begin();
   control::begin();
   web::begin();
-  beginOta();
   events::add("Started %s: %s", FIRMWARE_VERSION, resetReason());
   Serial.println("[Boot] ready. Type: help");
 }
@@ -140,11 +142,12 @@ void loop() {
     display::poll(millis());
     diag::loopPass(micros() - started);
   }
-#ifdef OTA_PASSWORD
   // Holds up this loop during an update, with every output off. Not while a new firmware is on
   // trial: the restart after the update would undo the trial, and the fallback slot would be
   // overwritten before the new firmware has proved itself.
-  if (net::setupDone() && !firmware::onTrial()) ArduinoOTA.handle();
-#endif
+  if (net::setupDone() && !firmware::onTrial()) {
+    if (!otaStarted) beginOta();
+    ArduinoOTA.handle();
+  }
   delay(2);  // lets the web server have its turn
 }

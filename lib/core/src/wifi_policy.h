@@ -9,6 +9,7 @@ enum class WifiAction : uint8_t { None, StartStation, RetryJoin, StartAp, Reboot
 struct WifiInputs {
   bool linkUp = false;
   bool haveNetwork = false;  // a trailer network is saved
+  bool havePrevious = false;  // the network saved before it, which worked, is kept too
   bool apOnly = false;       // the owner chose to always use the controller's own network
   bool phoneOnAp = false;
   bool joinFailed = false;  // an attempt ended since the last call
@@ -35,6 +36,10 @@ class WifiPolicy {
   WifiAction tick(const WifiInputs& in, uint32_t now);
 
   WifiState state() const { return state_; }
+  // True while it's trying the previous network, because the saved one didn't join. Once it
+  // joins, the caller makes it the saved one and calls previousJoined().
+  bool onPrevious() const { return onPrevious_; }
+  void previousJoined() { onPrevious_ = false; }
   // Only one reboot per outage. Carried across the reboot by the caller.
   void setRebootUsed(bool used) { rebootUsed_ = used; }
   bool rebootUsed() const { return rebootUsed_; }
@@ -51,6 +56,7 @@ class WifiPolicy {
   bool heard_ = false;
   uint32_t offlineSince_ = 0;
   bool rebootUsed_ = false;
+  bool onPrevious_ = false;
 };
 
 // Networks with several access points: the ESP32 never moves to a stronger one by

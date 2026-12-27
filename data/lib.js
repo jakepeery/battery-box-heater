@@ -78,7 +78,9 @@ const $ = (id) => document.getElementById(id);
 
 // ---- talking to the controller ----
 
-async function request(method, path, body, type = "json", wait = type === "text" ? 30000 : 8000) {
+// A change may need the device password. The browser then asks for it (user name admin) while
+// the request waits, so changes get longer to answer.
+async function request(method, path, body, type = "json", wait = type === "text" ? 30000 : method === "GET" ? 8000 : 120000) {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), wait);
   let reply;
@@ -98,6 +100,7 @@ async function request(method, path, body, type = "json", wait = type === "text"
     clearTimeout(timer);
   }
   const data = await reply.json().catch(() => ({}));
+  if (reply.status === 401) data.error = "That needs the heater's password. User name: admin";
   const e = new Error(data.error || `The controller answered with error ${reply.status}`);
   e.data = data;
   throw e;

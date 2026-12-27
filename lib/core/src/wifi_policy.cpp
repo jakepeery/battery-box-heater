@@ -18,6 +18,7 @@ WifiAction WifiPolicy::offerAp(WifiState s, uint32_t now) {
 
 WifiAction WifiPolicy::begin(const WifiInputs& in, uint32_t now) {
   offlineSince_ = now;
+  onPrevious_ = false;
   if (in.apOnly) return offerAp(WifiState::ApOnly, now);
   if (!in.haveNetwork) return offerAp(WifiState::ApSetup, now);
   return join(now);
@@ -54,7 +55,15 @@ WifiAction WifiPolicy::tick(const WifiInputs& in, uint32_t now) {
         failedAt_ = now;
         heard_ |= in.heard;
       }
-      if (now - since_ > (in.proven && heard_ ? JOIN_HEARD_MS : JOIN_MS)) return offerAp(WifiState::ApSetup, now);
+      if (now - since_ > ((in.proven || onPrevious_) && heard_ ? JOIN_HEARD_MS : JOIN_MS)) {
+        // Try the previous network before the controller's own, then keep going round both.
+        if (in.havePrevious && !onPrevious_) {
+          onPrevious_ = true;
+          return join(now);
+        }
+        onPrevious_ = false;
+        return offerAp(WifiState::ApSetup, now);
+      }
       if (failed_ ? now - failedAt_ >= RETRY_MS : now - lastTryAt_ > ATTEMPT_MS) {
         lastTryAt_ = now;
         failed_ = false;

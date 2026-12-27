@@ -44,7 +44,12 @@ def main():
         p.error("nothing to do: give --port")
 
     if a.save:
-        with urllib.request.urlopen(f"http://{a.source}/api/backup", timeout=30) as r:
+        # The backup needs the running controller's device password (HTTP Digest, user admin).
+        url = f"http://{a.source}/api/backup"
+        logins = urllib.request.HTTPPasswordMgrWithDefaultRealm()
+        logins.add_password(None, url, "admin", getpass.getpass(f"Device password of {a.source}: "))
+        opener = urllib.request.build_opener(urllib.request.HTTPDigestAuthHandler(logins))
+        with opener.open(url, timeout=30) as r:
             data = json.load(r)
         a.save.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         print(f"Saved {a.save}")
@@ -54,7 +59,7 @@ def main():
     setup = {}
     if a.backup:
         setup["backup"] = json.loads(a.backup.read_text(encoding="utf-8"))
-    own = ask("Password for the controller's own network, 8 to 63 characters")
+    own = ask("New device password (the controller's own network and web page changes), 8 to 63 characters")
     if own:
         setup["ownPassword"] = own
     if a.network:

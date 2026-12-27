@@ -78,14 +78,14 @@ A new controller starts in **All off** and switches nothing on by itself until y
 | --- | --- |
 | `pio run -e esp32` | Build the firmware |
 | `pio run -e esp32 -t buildfs` | Build the web pages (`littlefs.bin`) |
-| `pio run -e ota -t upload` | Update over WiFi from PlatformIO (needs `include/secrets.h`, see [BRINGUP.md](docs/BRINGUP.md#load-and-connect)) |
+| `pio run -e ota -t upload` | Update over WiFi from PlatformIO (needs the device password in `include/secrets.h`, see [BRINGUP.md](docs/BRINGUP.md#load-and-connect)) |
 | `pio test -e native` | Run the unit tests on your computer (needs a native GCC) |
 
 The firmware is in `src/`, the control logic that the tests cover is in `lib/core/`, and the web pages are plain HTML, CSS and JavaScript in `data/`.
 
 ## Status
 
-This is a rebuild of the original firmware, now on `main` (firmware 0.2.17). Automatic control, the web pages, the API, logging and probe calibration work on the bench. Heating under automatic control and the battery shunt are still being tested on real hardware. Open items are listed at the end of [docs/DESIGN.md](docs/DESIGN.md#open-items).
+This is a rebuild of the original firmware, now on `main` (firmware 0.2.18). Automatic control, the web pages, the API, logging and probe calibration work on the bench. Heating under automatic control and the battery shunt are still being tested on real hardware. Open items are listed at the end of [docs/DESIGN.md](docs/DESIGN.md#open-items).
 
 ## The original firmware
 

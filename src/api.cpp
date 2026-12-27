@@ -65,6 +65,7 @@ void addWifi(JsonObject o) {
     o["tryLeft"] = w.tryLeft;
   }
   if (w.lastChange[0]) o["lastChange"] = String(w.lastChange);
+  if (w.previous[0]) o["previous"] = String(w.previous);
 }
 
 void addBattery(JsonObject o, uint32_t now) {
@@ -802,6 +803,7 @@ int restore(JsonObject b, bool apply, JsonDocument& result) {
 void handleGet(AsyncWebServerRequest* r, const String& path) {
   if (path == "/api/status") return getStatus(r);
   if (path == "/api/diagnostics") return getDiagnostics(r);
+  if (path == "/api/login") return done(r);  // the password was checked before this
   if (path == "/api/sensors") return getSensors(r);
   if (path == "/api/config") return getConfig(r);
   if (path == "/api/backup") return getBackup(r);
@@ -826,6 +828,21 @@ void handlePut(AsyncWebServerRequest* r, const String& path, JsonObject body) {
   if (rom.length() && !body["offsetF"].isNull()) return putSensorOffset(r, rom, body["offsetF"]);
   if (rom.length()) return putSensor(r, rom, body);
   fail(r, 404, NOT_FOUND);
+}
+
+bool needsPassword(WebRequestMethodComposite method, const String& path, JsonObjectConst body) {
+  if (method == HTTP_GET) return path == "/api/login" || path == "/api/backup";
+  if (method != HTTP_POST && method != HTTP_PUT) return true;
+  // Stopping, silencing, and looking never wait for a password.
+  if (path == "/api/outputs/stop" || path == "/api/alerts/silence" || path == "/api/time" ||
+      path == "/api/wifi/scan" || path == "/api/sensors/scan" || path == "/api/sensors/reset-counts") {
+    return false;
+  }
+  if (path.startsWith("/api/alerts/")) return false;  // silence or clear one
+  if (path == "/api/mode") return strcmp(body["mode"] | "", "auto") == 0;  // heat-off and all-off stop things
+  if (between(path, "/api/zones/", "/mode").length()) return strcmp(body["mode"] | "", "off") != 0;
+  if (between(path, "/api/outputs/", "/test").length()) return body["on"] | true;
+  return true;
 }
 
 void handlePost(AsyncWebServerRequest* r, const String& path, JsonObject body) {
