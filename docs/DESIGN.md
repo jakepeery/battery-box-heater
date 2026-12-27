@@ -1,6 +1,6 @@
 # Battery bench temperature controller: design
 
-Status: firmware 0.2.15 has automatic control, WiFi, the web UI, the API, logging, and probe calibration. It runs on the trailer's board with both probe buses connected. Heating under automatic control, the fans, the buzzer, and the battery shunt still need testing on real hardware. Wiring is in [WIRING.md](WIRING.md).
+Status: firmware 0.2.17 has automatic control, WiFi, the web UI, the API, logging, probe calibration, firmware rollback, and WiFi changes that go back to the old network if the new one fails. It runs on the trailer's board with both probe buses connected. Heating under automatic control, the fans, the buzzer, and the battery shunt still need testing on real hardware. Wiring is in [WIRING.md](WIRING.md).
 
 This controller keeps the trailer's two battery boxes in a safe temperature range. It heats the batteries in pairs, one pair per aluminum plate, and runs the bench cooling fans. It also estimates how much energy the heating system itself uses.
 
@@ -357,6 +357,7 @@ WiFi works the same way as `garage-heater-v2` (its `src/webserver.cpp`), which h
 Each time the controller's own network starts, it first looks around for about 2 s and uses the quietest of channels 1, 6, and 11.
 
 - **No stored network:** stays in `AP_SETUP` indefinitely.
+- **Changing the trailer network:** if the current one has worked before, the new one is tried first and saved only once the controller has joined it. It counts as joined when connected with an address to that network name, after the old connection has ended. If the join gives up (the controller would bring up its own network) or 3 minutes pass, the old network is put back, with no restart. A restart during the try comes back on the old network, because nothing new was saved. Another WiFi change, or one during an update, is refused until the try ends. The try, its result, and why a join failed (for example "the password was refused" or "network not found") go in the event log, and `/api/wifi` and the System page show the network being tried, the time left, and how the last change went. With no working network to come back to, the new one is saved at once, as during first-time setup. Why: in the trailer, a mistyped password would otherwise leave the controller on its own network, which only someone on site can reach.
 - **Long outage:** after 30 min offline with a stored network, the controller reboots, but only when no zone is heating, only once per outage, and without the boot chirp. Retrying carries on after the reboot. It never reboots for this in `AP_ONLY`.
 - **Station settings:**
   - `WiFi.setSleep(false)`
@@ -369,11 +370,24 @@ Each time the controller's own network starts, it first looks around for about 2
   - `ap`: always use the controller's own network. There's no internet time in this mode, so the clock comes from the browser.
 - **Controller network settings:** name (1–32 characters) and password (8–63 characters), both changeable at any time from the WiFi page. Changing either one disconnects your phone, so the page first shows the new details to reconnect with.
 - **Hostname and mDNS:** `batteryHeater`, so the UI is at `http://batteryHeater.local`.
-- **Updates:** OTA from PlatformIO (`espota`) and `.bin` upload through the web UI. All heaters turn off first. Progress shows on the OLED. The watchdog is fed during transfer.
+- **Updates:** OTA from PlatformIO (`espota`) and `.bin` upload through the web UI. All heaters turn off first. Progress shows on the OLED. The watchdog is fed during transfer. A new firmware must pass a check, or the previous one comes back (see [Firmware rollback](#firmware-rollback)).
 - **OTA password:** kept in the untracked `include/secrets.h` (copy `include/secrets.example.h`). The `ota` build environment reads it from there. OTA works only after the controller's WiFi password is set. Without the file, OTA from PlatformIO is left out and updates go through the web UI or USB. This differs from garage-heater-v2, which has its password in the source.
 - **Flash layout:** a custom partition table keeps the logs and history in their own LittleFS partition, so updating the UI files doesn't erase them. Set this before the first install, because changing it later needs a USB flash.
 - **Watchdog:** task watchdog at 30 s.
 - **Boot log:** chip, heap, and flash information.
+
+### Firmware rollback
+
+In the trailer, updates arrive over WiFi only, so a firmware that breaks WiFi or the web server would otherwise need a USB cable to fix. Instead, every new firmware starts on trial:
+
+- **Passing:** WiFi is up, and the controller's own web server answers `GET /api/status` through its WiFi address, after at least 2 minutes of running. With a trailer network saved, that means joined to it. In own-WiFi-only mode, the controller's own network counts. A separate task checks every 10 s, so a hung main loop also fails.
+- **Failing:** a restart for any reason before it passes, including a crash, the watchdog, a power cut, or the restart button. It also fails if it hasn't passed after 6 minutes, and then restarts by itself. The bootloader then starts the previous firmware, which is still in the other app slot.
+- **How:** the framework's app rollback, which Arduino ESP32 2.x builds with (`CONFIG_APP_ROLLBACK_ENABLE`). `verifyRollbackLater()` returns true so the framework doesn't pass the firmware as soon as it starts, and `esp_ota_mark_app_valid_cancel_rollback()` passes it. The code is in `src/firmware.cpp`.
+- **Logged:** the trial starting, passing, and failing, and on the next start, which firmware is running again.
+- **Shown:** the System page and `/api/status` (`firmware`) show the fallback version, the trial's time left and what it's waiting for, and the last firmware that failed.
+- **No updates during a trial.** The restart after one would end the trial early, and the update would overwrite the fallback before the new firmware has proved itself. Uploads are refused with the time left.
+- **Not covered:** the web pages (`littlefs.bin`). If they're broken, the firmware's built-in rescue page still takes an upload.
+- **Testing it:** `pio run -e rollback-test` builds a firmware that never starts WiFi. Upload it from the System page. The controller is unreachable for about 6 minutes, then comes back on the previous firmware, and the event log says which one failed.
 
 ### First-time setup
 
@@ -468,7 +482,7 @@ Every call is refused until the controller network's password is set (see [First
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/status` | Temperatures, states, alerts, outputs, mode, uptime, WiFi |
+| GET | `/api/status` | Temperatures, states, alerts, outputs, mode, uptime, WiFi, and the firmware trial and fallback |
 | GET | `/api/config` | Settings, with defaults and allowed ranges |
 | PUT | `/api/config` | `{"settings": {"heatOn": 41}, "zoneNames": [...4]}`, either part optional. If any value is refused, nothing changes. |
 | GET | `/api/diagnostics` | Memory, how busy the main loop is, how long answers take, and WiFi drops |
@@ -494,10 +508,10 @@ Every call is refused until the controller network's password is set (see [First
 | POST | `/api/outputs/{name}/test` | `{"on": true, "seconds": 60, "maxPlateF": 90}`: run or stop a manual test |
 | POST | `/api/outputs/stop` | Stop every test |
 | GET / POST | `/api/setup` | Whether setup is needed. POST `{"password", "network", "networkPassword"}`: the controller network's password and, if given, the network to join. Allowed before setup, with `/api/wifi/scan` and `/api/wifi/networks` for the list of networks. |
-| GET / PUT | `/api/wifi` | WiFi state. Change one thing per call: `network` + `password`, `ownName` + `ownPassword`, `apOnly`, or `forget` |
+| GET / PUT | `/api/wifi` | WiFi state, including `trying`, `tryLeft`, and `lastChange` during and after a network change. Change one thing per call: `network` + `password`, `ownName` + `ownPassword`, `apOnly`, or `forget`. A new `network` is tried before it's saved (see [WiFi](#wifi-updates-and-storage)) |
 | POST / GET | `/api/wifi/scan`, `/api/wifi/networks` | Look for networks, then read what was found |
 | POST | `/api/time` | Browser time sync |
-| POST | `/api/update?part=firmware\|ui` | Upload `firmware.bin` or `littlefs.bin`, as a form with the header `X-Battery-Heater: 1` |
+| POST | `/api/update?part=firmware\|ui` | Upload `firmware.bin` or `littlefs.bin`, as a form with the header `X-Battery-Heater: 1`. Refused with `409` while a new firmware is on trial (see [Firmware rollback](#firmware-rollback)) |
 | POST | `/api/restart` | Restart |
 | POST | `/api/factory-reset` | `{"confirm": "ERASE"}` |
 | POST | `/api/recordings/erase` | `{"confirm": "ERASE"}`. Erases the temperature log, energy, and events, then restarts. Keeps the settings and the last 24 hours of heater use, which the drain limit counts |

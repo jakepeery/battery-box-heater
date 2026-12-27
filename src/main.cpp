@@ -17,6 +17,7 @@
 #include "display.h"
 #include "energy.h"
 #include "events.h"
+#include "firmware.h"
 #include "lock.h"
 #include "net.h"
 #include "outputs.h"
@@ -76,6 +77,7 @@ static void beginOta() {
   ArduinoOTA.onEnd([] {
     StateLock lock;
     started = false;
+    if (ArduinoOTA.getCommand() == U_FLASH) firmware::updateInstalled();
     control::restartSoon("update finished");
   });
   ArduinoOTA.onError([](ota_error_t error) {
@@ -104,6 +106,7 @@ void setup() {
   StateLock lock;  // the other tasks wait until everything is ready
   wallclock::begin();
   events::begin();
+  firmware::begin();
   config::begin();
   display::begin();
   sensors::begin();
@@ -131,11 +134,17 @@ void loop() {
     shunt::poll(millis());
     console::poll(millis());
     config::poll(millis());
+    firmware::poll(millis());
+    char note[120];
+    while (net::takeNote(note, sizeof note)) events::add("%s", note);
     display::poll(millis());
     diag::loopPass(micros() - started);
   }
 #ifdef OTA_PASSWORD
-  if (net::setupDone()) ArduinoOTA.handle();  // holds up this loop during an update, with every output off
+  // Holds up this loop during an update, with every output off. Not while a new firmware is on
+  // trial: the restart after the update would undo the trial, and the fallback slot would be
+  // overwritten before the new firmware has proved itself.
+  if (net::setupDone() && !firmware::onTrial()) ArduinoOTA.handle();
 #endif
   delay(2);  // lets the web server have its turn
 }

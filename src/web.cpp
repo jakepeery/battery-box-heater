@@ -8,6 +8,7 @@
 #include "diag.h"
 #include "display.h"
 #include "events.h"
+#include "firmware.h"
 #include "lock.h"
 #include "net.h"
 
@@ -129,6 +130,11 @@ class UpdateHandler : public AsyncWebHandler {
 
   void handleRequest(AsyncWebServerRequest* r) override {
     if (!net::setupDone()) return api::fail(r, 403, "Set the controller's WiFi password first");
+    if (trialRefused_ == r) {
+      trialRefused_ = nullptr;
+      const firmware::Info f = firmware::info();
+      return api::fail(r, 409, ("The new firmware is still being checked. Try again in " + String(f.secondsLeft) + " s").c_str());
+    }
     if (owner_ != r) return api::fail(r, 400, "The update was refused");
     if (complete_) {
       finish(nullptr);
@@ -146,8 +152,15 @@ class UpdateHandler : public AsyncWebHandler {
     error_ = "";
     complete_ = false;
     const bool ui = r->hasParam("part") && r->getParam("part")->value() == "ui";
+    ui_ = ui;
     {
       StateLock lock;
+      // Not while a new firmware is on trial: see firmware.h. The reply says why.
+      if (firmware::onTrial()) {
+        trialRefused_ = r;
+        owner_ = nullptr;
+        return false;
+      }
       if (control::updating()) {  // one is already coming in from PlatformIO
         owner_ = nullptr;
         return false;
@@ -170,6 +183,7 @@ class UpdateHandler : public AsyncWebHandler {
     owner_ = nullptr;
     StateLock lock;
     if (!problem) {
+      if (!ui_) firmware::updateInstalled();
       control::restartSoon("update finished");
       return;
     }
@@ -180,6 +194,8 @@ class UpdateHandler : public AsyncWebHandler {
   }
 
   AsyncWebServerRequest* owner_ = nullptr;
+  AsyncWebServerRequest* trialRefused_ = nullptr;
+  bool ui_ = false;
   bool complete_ = false;
   String error_;
 };

@@ -20,6 +20,9 @@ struct Info {
   uint16_t drops = 0;  // times the trailer's WiFi was lost since the start
   uint16_t moves = 0;  // times it moved to a stronger access point
   char accessPoint[18] = "";  // its hardware address, empty if not connected
+  char trying[33] = "";  // a new trailer network being tried, empty if none
+  uint16_t tryLeft = 0;  // seconds before it gives up on that one
+  char lastChange[120] = "";  // how the last network change went
 };
 
 struct Found {
@@ -35,10 +38,19 @@ bool setupDone();
 
 // These check the values, save them, and apply them 2 s later, so the reply to the
 // browser gets out first. They return nullptr, or why they were refused.
+//
+// A new trailer network is tried before it's saved, when the current one has worked before:
+// if it can't be joined within TRY_LIMIT_S, the controller goes back to the current one. A
+// restart during the try also comes back on the current one. Design: docs/DESIGN.md.
+constexpr uint32_t TRY_LIMIT_S = 180;
 const char* setOwnNetwork(const char* name, const char* password);  // nullptr password keeps the current one
 const char* setTrailerNetwork(const char* name, const char* password);
 const char* setApOnly(bool apOnly);
-void forgetTrailerNetwork();
+const char* forgetTrailerNetwork();
+
+// Hands over one line for the event log, written by the WiFi task. Call with StateLock held,
+// until it returns false.
+bool takeNote(char* out, size_t size);
 
 // Starts looking for networks. Results come a few seconds later.
 void requestScan();

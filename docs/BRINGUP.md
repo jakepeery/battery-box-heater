@@ -14,7 +14,7 @@ pio run -e esp32 -t uploadfs --upload-port COM4
 pio device monitor -p COM4
 ```
 
-The second line installs the web pages. Later updates can go through the web page's System page instead: `firmware.bin` and `littlefs.bin` from `.pio/build/esp32/`.
+The second line installs the web pages. Later updates can go through the web page's System page instead: `firmware.bin` and `littlefs.bin` from `.pio/build/esp32/`. Install `littlefs.bin` first, then `firmware.bin`. A new firmware is on trial for its first few minutes: if it can't reach WiFi and answer web requests, the controller goes back to the previous firmware by itself. See [Firmware rollback](DESIGN.md#firmware-rollback).
 
 **Updating over WiFi from PlatformIO.** Before the USB upload above, copy `include/secrets.example.h` to `include/secrets.h` and choose a password, so the firmware includes it. After that, with the computer on the same WiFi as the controller:
 

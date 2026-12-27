@@ -7,6 +7,7 @@
 #include "diag.h"
 #include "energy.h"
 #include "events.h"
+#include "firmware.h"
 #include "net.h"
 #include "outputs.h"
 #include "sensors.h"
@@ -59,6 +60,11 @@ void addWifi(JsonObject o) {
   o["ownName"] = String(w.apName);
   o["apOnly"] = w.apOnly;
   if (w.state == WifiState::Connected) o["signal"] = w.signal;
+  if (w.trying[0]) {
+    o["trying"] = String(w.trying);
+    o["tryLeft"] = w.tryLeft;
+  }
+  if (w.lastChange[0]) o["lastChange"] = String(w.lastChange);
 }
 
 void addBattery(JsonObject o, uint32_t now) {
@@ -107,10 +113,25 @@ void addPowerNow(JsonObject o) {
   put(o["ahLimit"], config::settings()[AH_LIMIT], 0);
 }
 
+// The fallback firmware and the new firmware's trial. See firmware.h.
+void addFirmware(JsonObject o) {
+  // String() copies: ArduinoJson keeps a const char array by reference, and f is gone before
+  // the reply is sent.
+  const firmware::Info f = firmware::info();
+  o["previous"] = String(f.previous);  // empty if not known, or if the last update failed
+  o["onTrial"] = f.onTrial;
+  if (f.onTrial) {
+    o["trialSecondsLeft"] = f.secondsLeft;
+    o["waitingFor"] = f.waitingFor;
+  }
+  if (f.failed[0]) o["failed"] = String(f.failed);
+}
+
 void getStatus(AsyncWebServerRequest* r) {
   const uint32_t now = millis();
   JsonDocument doc;
   doc["version"] = FIRMWARE_VERSION;
+  addFirmware(doc["firmware"].to<JsonObject>());
   doc["uptime"] = now / 1000;
   doc["time"] = wallclock::now();
   doc["mode"] = config::modeName(config::mode());
@@ -633,10 +654,7 @@ const char* changeWifi(JsonObject body) {
     return net::setOwnNetwork(body["ownName"], *password ? password : nullptr);
   }
   if (body["apOnly"].is<bool>()) return net::setApOnly(body["apOnly"]);
-  if (body["forget"] | false) {
-    net::forgetTrailerNetwork();
-    return nullptr;
-  }
+  if (body["forget"] | false) return net::forgetTrailerNetwork();
   return "Nothing to change";
 }
 

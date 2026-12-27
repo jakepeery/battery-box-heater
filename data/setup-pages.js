@@ -351,10 +351,17 @@ pages.system = {
     const facts = (list) => list.filter(Boolean).map(([k, v]) => [h("dt", {}, k), h("dd", {}, String(v))]);
     const state = { connected: "Connected to the trailer", connecting: "Joining the trailer's WiFi", own: "Using the heater's own WiFi", "own-only": "Using the heater's own WiFi" }[w.state];
     show(this.wifi, facts([["Status", state], ["Address", w.ip], w.network && ["Trailer network", w.network], ["Own network", w.ownName],
-      w.signal !== undefined && ["Signal", `${w.signal} dBm, ${w.signal > -60 ? "strong" : w.signal > -72 ? "good" : "weak"}`]]));
+      w.signal !== undefined && ["Signal", `${w.signal} dBm, ${w.signal > -60 ? "strong" : w.signal > -72 ? "good" : "weak"}`],
+      w.trying && ["Trying", `${w.trying}, ${duration(w.tryLeft)} left`],
+      w.lastChange && ["Last change", w.lastChange]]));
     show(this.mode, choice("WiFi mode", [[false, "Join the trailer"], [true, "Own WiFi only"]], w.apOnly, (apOnly, button) => this.setMode(apOnly, button)),
       h("p", { class: "dim small", style: "margin-top:.5rem" }, w.apOnly ? "The trailer's WiFi is never tried." : "If the trailer's WiFi is missing, the heater offers its own and keeps trying."));
-    show(this.info, facts([["Firmware", s.version], ["Running for", duration(s.uptime)], ["Clock", s.time ? clock(s.time) : "not set"],
+    const fw = s.firmware || {};
+    show(this.info, facts([["Firmware", s.version],
+      fw.onTrial && ["New firmware check", `waiting for ${fw.waitingFor}, ${duration(fw.trialSecondsLeft)} left. A restart now goes back to ${fw.previous || "the previous firmware"}.`],
+      ["Fallback firmware", fw.previous || (fw.failed ? "none until the next update" : "not known yet")],
+      fw.failed && ["Last failed update", `${fw.failed} didn't pass its check, so the fallback was started again`],
+      ["Running for", duration(s.uptime)], ["Clock", s.time ? clock(s.time) : "not set"],
       ["Free memory", `${Math.round(s.freeMemory / 1024)} KB`], ["Log space used", `${s.logUsedKB} of ${s.logTotalKB} KB`]]));
   },
 
@@ -424,10 +431,15 @@ pages.system = {
         const saved = await doing(e.submitter, () => put("/api/wifi", { network: name.value, password: password.value }));
         if (!saved) return;
         password.value = "";
+        // With a working network to come back to, the new one is only tried (see /api/wifi).
+        const now = await get("/api/wifi").catch(() => null);
         await ask({
           title: `Joining ${name.value}`, yes: "OK",
-          body: [h("p", {}, "The heater's own WiFi turns off while it tries. Put your phone on the trailer's WiFi, then open ", h("a", { href: "http://batteryheater.local" }, "http://batteryheater.local"), ". The heater's screen shows its address too."),
-            h("p", { class: "dim" }, "If it can't join within 45 seconds, its own WiFi comes back.")],
+          body: now && now.trying
+            ? [h("p", {}, `The heater tries ${name.value} and saves it once it joins. Put your phone on that network, then open `, h("a", { href: "http://batteryheater.local" }, "http://batteryheater.local"), ". The heater's screen shows its address too."),
+              h("p", { class: "dim" }, `${now.lastChange}. This page shows the result.`)]
+            : [h("p", {}, "The heater's own WiFi turns off while it tries. Put your phone on the trailer's WiFi, then open ", h("a", { href: "http://batteryheater.local" }, "http://batteryheater.local"), ". The heater's screen shows its address too."),
+              h("p", { class: "dim" }, "If it can't join within 45 seconds, its own WiFi comes back.")],
         });
       },
     }, h("h2", {}, "Join the trailer's WiFi"),

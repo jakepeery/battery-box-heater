@@ -18,6 +18,7 @@ constexpr uint32_t APPLY_DELAY_MS = 2000;
 constexpr uint32_t REBOOT_MAGIC = 0x57494649;
 constexpr uint8_t MAX_FOUND = 20;
 constexpr uint32_t SCAN_LIMIT_MS = 20000;
+constexpr uint8_t MAX_NOTES = 3;
 
 struct Saved {
   char apName[33] = "";
@@ -46,11 +47,21 @@ bool scanWanted = false;
 bool scanning = false;
 Found found[MAX_FOUND];
 uint8_t foundCount = 0;
+// A new trailer network being tried. before holds the settings to go back to.
+bool trying = false;
+bool tryLeftOld = false;  // the old connection has ended, so a join is to the new network
+uint32_t tryStartedAt = 0;
+Saved before;
+// Lines for the event log. The WiFi task can't add them itself: it would need StateLock while
+// holding the mutex, and the web server's task takes them the other way round.
+char notes[MAX_NOTES][120];
+uint8_t noteCount = 0;
 
 volatile bool rebootHeld = false;
 // Set by the WiFi library's task, cleared by ours.
 volatile bool joinFailed = false;
 volatile bool joinHeard = false;
+volatile uint8_t lastReason = 0;  // why the last join failed
 bool wifiReboot = false;
 // Only the WiFi task uses these.
 WifiPolicy policy;
@@ -102,6 +113,7 @@ void logLink(WiFiEvent_t event, WiFiEventInfo_t info) {
   if (reason == WIFI_REASON_ASSOC_LEAVE) return;  // we ended it ourselves
   if (reason != WIFI_REASON_NO_AP_FOUND) joinHeard = true;
   joinFailed = true;
+  lastReason = reason;
   Serial.printf("[WiFi] not joined to %s: %s (%u)\n", address,
                 WiFi.disconnectReasonName(static_cast<wifi_err_reason_t>(reason)), reason);
 }
@@ -261,6 +273,63 @@ void pollScan(const Saved& s) {
   WiFi.scanDelete();
 }
 
+// The caller holds the mutex.
+void note(const char* format, ...) __attribute__((format(printf, 1, 2)));
+void note(const char* format, ...) {
+  char text[sizeof notes[0]];
+  va_list args;
+  va_start(args, format);
+  vsnprintf(text, sizeof text, format, args);
+  va_end(args);
+  strlcpy(current.lastChange, text, sizeof current.lastChange);
+  if (noteCount == MAX_NOTES) {  // the oldest goes; the main loop takes them within milliseconds
+    memmove(notes[0], notes[1], sizeof notes[0] * (MAX_NOTES - 1));
+    noteCount--;
+  }
+  strlcpy(notes[noteCount++], text, sizeof notes[0]);
+}
+
+// Why a join failed, in words.
+const char* reasonText(uint8_t reason) {
+  switch (reason) {
+    case 0: return "no reply";
+    case WIFI_REASON_NO_AP_FOUND: return "network not found";
+    case WIFI_REASON_AUTH_FAIL:
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_MIC_FAILURE: return "the password was refused";
+    default: return WiFi.disconnectReasonName(static_cast<wifi_err_reason_t>(reason));
+  }
+}
+
+void refreshInfo();
+
+// Saves a new trailer network once it has joined, or puts the old one back. The caller holds
+// the mutex.
+void checkTrial(WifiState state, uint32_t now) {
+  if (!trying || changed) return;  // not applied yet
+  if (state != WifiState::Connected) tryLeftOld = true;
+  const unsigned spent = (now - tryStartedAt) / 1000;
+  if (tryLeftOld && state == WifiState::Connected && WiFi.status() == WL_CONNECTED && WiFi.SSID() == saved.name) {
+    trying = false;
+    saved.proven = true;
+    save("name", saved.name);
+    save("pass", saved.password);
+    saveProven();
+    note("Joined %s after %u s, so it's saved", saved.name, spent);
+    return;
+  }
+  // Giving up on the join brings up the setup network. Go back instead of waiting there.
+  if (state == WifiState::ApSetup || now - tryStartedAt >= TRY_LIMIT_S * 1000) {
+    trying = false;
+    note("Couldn't join %s within %u s (%s). Went back to %s", saved.name, spent, reasonText(lastReason),
+         before.name);
+    saved = before;
+    refreshInfo();
+    markChanged();
+  }
+}
+
 // Remembers that this name and password work, so a later refusal is treated as temporary.
 void markProven(const Saved& used) {
   Guard g;
@@ -303,6 +372,10 @@ void task(void*) {
 
     const WifiState state = policy.state();
     if (state == WifiState::Connected && rebootMark) rebootMark = 0;
+    {
+      Guard g;
+      checkTrial(state, now);
+    }
     pollScan(s);
     {
       Guard g;
@@ -313,6 +386,9 @@ void task(void*) {
       current.signal = state == WifiState::Connected ? WiFi.RSSI() : 0;
       strlcpy(current.accessPoint, state == WifiState::Connected ? WiFi.BSSIDstr().c_str() : "",
               sizeof current.accessPoint);
+      strlcpy(current.trying, trying ? saved.name : "", sizeof current.trying);
+      const uint32_t spent = (now - tryStartedAt) / 1000;
+      current.tryLeft = trying && spent < TRY_LIMIT_S ? TRY_LIMIT_S - spent : 0;
     }
     if (state != lastState) {
       if (lastState == WifiState::Connected) {
@@ -366,7 +442,11 @@ void begin() {
   WiFi.onEvent(logLink, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   WiFi.setHostname(HOSTNAME);  // must come before WiFi starts, or the router sees a default name
   WiFi.mode(WIFI_STA);     // starts the network code before the web server needs it
+#ifndef ROLLBACK_TEST_NO_WIFI  // a test build that must fail its firmware check (platformio.ini)
   xTaskCreatePinnedToCore(task, "wifi", 5120, nullptr, 1, nullptr, 0);
+#else
+  (void)task;
+#endif
 }
 
 Info info() {
@@ -387,6 +467,7 @@ const char* setOwnNetwork(const char* name, const char* password) {
     return "Choose a password";
   }
   Guard g;
+  if (trying) return "A WiFi change is still being tried. Wait for its result";
   // Copying a real network's name would pull its phones and computers over to this one.
   bool taken = !strcmp(name, saved.name);
   for (uint8_t i = 0; i < foundCount; i++) taken = taken || !strcmp(name, found[i].name);
@@ -413,6 +494,24 @@ const char* setTrailerNetwork(const char* name, const char* password) {
   }
   Guard g;
   if (!strcmp(name, saved.apName)) return "That's the heater's own network. Choose the one it should join";
+  if (trying || changed) return "A WiFi change is still being tried. Wait for its result";
+  if (rebootHeld) return "An update is running. Try again after it";
+  // Try it first if there's a working network to come back to. Nothing is saved until it joins.
+  if (saved.name[0] && saved.proven && !saved.apOnly) {
+    before = saved;
+    strlcpy(saved.name, name, sizeof saved.name);
+    strlcpy(saved.password, password, sizeof saved.password);
+    saved.proven = false;
+    trying = true;
+    tryLeftOld = false;
+    lastReason = 0;
+    tryStartedAt = millis();
+    refreshInfo();
+    markChanged();
+    note("Trying %s for up to %u s. Back to %s if it can't join", name, static_cast<unsigned>(TRY_LIMIT_S),
+         before.name);
+    return nullptr;
+  }
   strlcpy(saved.name, name, sizeof saved.name);
   strlcpy(saved.password, password, sizeof saved.password);
   saved.proven = false;
@@ -426,6 +525,7 @@ const char* setTrailerNetwork(const char* name, const char* password) {
 
 const char* setApOnly(bool apOnly) {
   Guard g;
+  if (trying) return "A WiFi change is still being tried. Wait for its result";
   saved.apOnly = apOnly;
   Preferences prefs;
   if (!prefs.begin("net", false)) return "Could not save that";
@@ -436,8 +536,9 @@ const char* setApOnly(bool apOnly) {
   return nullptr;
 }
 
-void forgetTrailerNetwork() {
+const char* forgetTrailerNetwork() {
   Guard g;
+  if (trying) return "A WiFi change is still being tried. Wait for its result";
   saved.name[0] = saved.password[0] = '\0';
   saved.proven = false;
   save("name", "");
@@ -445,6 +546,7 @@ void forgetTrailerNetwork() {
   saveProven();
   refreshInfo();
   markChanged();
+  return nullptr;
 }
 
 void requestScan() {
@@ -462,5 +564,14 @@ int8_t scanResults(Found* out, uint8_t max) {
 
 void holdReboot(bool hold) { rebootHeld = hold; }
 bool wasWifiReboot() { return wifiReboot; }
+
+bool takeNote(char* out, size_t size) {
+  Guard g;
+  if (!noteCount) return false;
+  strlcpy(out, notes[0], size);
+  memmove(notes[0], notes[1], sizeof notes[0] * (MAX_NOTES - 1));
+  noteCount--;
+  return true;
+}
 
 }  // namespace net
