@@ -89,4 +89,4 @@ This is a rebuild of the original firmware, now on `main` (firmware 0.2.18). Aut
 
 ## The original firmware
 
-`battery_heater.ino` is the first version: 4 heaters in one box, a single probe bus on GPIO 4, two fans, and two relays that switched off the solar and charger inputs. It's kept for reference. [BRINGUP.md](docs/BRINGUP.md#put-the-original-firmware-back) explains how to put it back on a board.
+The first version was a single Arduino sketch: 4 heaters in one box, a single probe bus on GPIO 4, two fans, and two relays that switched off the solar and charger inputs. Its source is in the git history as `battery_heater.ino` (commit `320c790`). [BRINGUP.md](docs/BRINGUP.md#put-the-original-firmware-back) explains how to put it back on a board.

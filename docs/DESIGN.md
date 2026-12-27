@@ -685,4 +685,3 @@ This repo only provides the endpoints. The watchdog itself lives in the Pi proje
 - Check the chargers' and inverters' manuals for the air temperature where they start cutting output, and keep `fan2On` below the lowest one.
 - Confirm the switches on the plates are the 50 °C ones, are normally closed, and are rated for at least 5 A.
 - Confirm the old GPIO 13 output (an XY-MOS module) stays off during boot.
-- Decide whether to delete `battery_heater.ino`, `debug.cfg`, `debug_custom.json`, and `esp32.svd` once PlatformIO firmware replaces them.
