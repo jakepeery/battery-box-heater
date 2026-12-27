@@ -1,6 +1,6 @@
 # Battery bench temperature controller: design
 
-Status: firmware 0.2.18 has automatic control, WiFi, the web UI, the API, logging, probe calibration, firmware rollback, WiFi changes that go back to the old network if the new one fails, and the one device password. It runs on the trailer's board with both probe buses connected. Heating under automatic control, the fans, the buzzer, and the battery shunt still need testing on real hardware. Wiring is in [WIRING.md](WIRING.md).
+Status: firmware 0.2.18 has automatic control, WiFi, the web UI, the API, logging and probe calibration. It also has firmware rollback, WiFi changes that go back to the old network if the new one fails, the previous network as a fallback, the one device password, and three factory resets (USB console, web page, and the BOOT button with the board LED). It runs on the trailer's board with both probe buses connected. Bench tested: a wrong WiFi password, a restart and a power cut during a WiFi change, and all three factory resets. Still to test on real hardware: falling back to the previous network, heating under automatic control, the fans, the buzzer, and the battery shunt. Wiring is in [WIRING.md](WIRING.md).
 
 This controller keeps the trailer's two battery boxes in a safe temperature range. It heats the batteries in pairs, one pair per aluminum plate, and runs the bench cooling fans. It also estimates how much energy the heating system itself uses.
 
@@ -684,6 +684,5 @@ This repo only provides the endpoints. The watchdog itself lives in the Pi proje
 - The Junctek's Link port is free; its display has its own port. Confirm with a meter whether the two ports share the same A and B wires inside the module.
 - Check the chargers' and inverters' manuals for the air temperature where they start cutting output, and keep `fan2On` below the lowest one.
 - Confirm the switches on the plates are the 50 °C ones, are normally closed, and are rated for at least 5 A.
-- Trace where the single-sensor connector's data line joins GPIO 4 on the board, so it can be separated and moved to GPIO 15.
 - Confirm the old GPIO 13 output (an XY-MOS module) stays off during boot.
 - Decide whether to delete `battery_heater.ino`, `debug.cfg`, `debug_custom.json`, and `esp32.svd` once PlatformIO firmware replaces them.
