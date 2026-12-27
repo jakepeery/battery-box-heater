@@ -21,7 +21,11 @@ Open work for the battery box heater. Add items as they come up, and tick them o
 - [ ] The fans and the buzzer
 - [ ] Measure what heating costs on cold nights. With night heating off (the default), record a few cold nights of the heater's Ah per day (Power page or Zabbix) next to the solar monitor's daily production. If heating is small next to the solar, leave night heating off for good. If it's large, try night heating and compare
 - [ ] Falling back to the previous WiFi network. Only checked in unit tests: the test networks wouldn't let the heater join
-- [ ] Weak WiFi: the transmit signal fades and recovers. On the trailer network it has read both −42 dBm and about −80 dBm, depending on which access point it joined. Watch it once the board is mounted
+- [ ] Weak WiFi: fix the antenna first (decided 2026-12-27), and leave the WiFi setup as it is until then
+  - The heater hears the router at about −42 dBm, but the router hears it at about −82 dBm, about 40 dB weaker than the other trailer boards. That's the DevKit's PCB antenna lying flat on the controller board, not the firmware
+  - Through the access point that hears it worst, pings lose 20 to 45% and uploads over WiFi drop partway. Through the other one, uploads worked with no loss
+  - Fix: raise the DevKit on pin extenders so its antenna clears the board and any metal, or swap it for an ESP32 with an external antenna (ESP32-WROOM-32U) mounted outside the box
+  - Then check the signal from the router's side, a firmware update over WiFi end to end, and falling back to the previous network, before the heater goes where USB is hard to reach
 
 ## Firmware
 - [ ] Find a crash seen once on 2026-12-27, right after first-time setup from the setup page ("Started 0.2.20: CRASH"). Repeating the same steps with the USB console recording didn't crash, and four restores didn't either. If it happens again, record the USB console to get the backtrace
