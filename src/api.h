@@ -11,6 +11,8 @@ constexpr char JSON_TYPE[] = "application/json";
 // Whether a request needs the device password: every system-level change does. Readings,
 // stopping an output, and silencing an alarm never do. Design: docs/DESIGN.md, "Device password".
 bool needsPassword(WebRequestMethodComposite method, const String& path, JsonObjectConst body);
+// For a POST or PUT that arrived without a body: false only where no body could need the password.
+bool mayNeedPassword(const String& path);
 
 void handleGet(AsyncWebServerRequest* r, const String& path);
 void handlePut(AsyncWebServerRequest* r, const String& path, JsonObject body);

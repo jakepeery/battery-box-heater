@@ -833,6 +833,13 @@ void handlePut(AsyncWebServerRequest* r, const String& path, JsonObject body) {
   fail(r, 404, NOT_FOUND);
 }
 
+bool mayNeedPassword(const String& path) {
+  // Always open, whatever the body says.
+  return !(path == "/api/outputs/stop" || path == "/api/alerts/silence" || path == "/api/time" ||
+           path == "/api/wifi/scan" || path == "/api/sensors/scan" || path == "/api/sensors/reset-counts" ||
+           path.startsWith("/api/alerts/"));
+}
+
 bool needsPassword(WebRequestMethodComposite method, const String& path, JsonObjectConst body) {
   if (method == HTTP_GET) return path == "/api/login" || path == "/api/backup";
   if (method != HTTP_POST && method != HTTP_PUT) return true;

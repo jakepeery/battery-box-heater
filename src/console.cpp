@@ -372,6 +372,8 @@ void run(char* text, uint32_t now) {
 
 }  // namespace
 
+bool lastWasCr = false;
+
 void poll(uint32_t now) {
   if (asking != Ask::None && now - askedAt > ASK_MS) {
     Serial.println("Nothing was typed for a minute, so that was cancelled");
@@ -384,6 +386,11 @@ void poll(uint32_t now) {
   }
   for (int budget = loading ? 512 : 64; budget > 0 && Serial.available(); budget--) {
     const char c = static_cast<char>(Serial.read());
+    // PlatformIO's monitor ends lines with CR LF. The CR ends the line; an LF straight after
+    // it would otherwise arrive as an empty answer and cancel a question such as ERASE.
+    const bool lfAfterCr = c == '\n' && lastWasCr;
+    lastWasCr = c == '\r';
+    if (lfAfterCr) continue;
     if (loading) {
       loadAt = now;
       if (c == '\n' || c == '\r') {

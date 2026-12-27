@@ -93,6 +93,11 @@ class ApiHandler : public AsyncWebHandler {
       return api::handleGet(r, path);
     }
     if (r->method() != HTTP_POST && r->method() != HTTP_PUT) return api::fail(r, 405, "That isn't allowed here");
+    // curl's first Digest try has no body. Ask for the login before checking the body, or it
+    // gets "not valid JSON" and never sends the login. A stop with its body still needs none.
+    if (!firstPassword && !r->_tempObject && api::mayNeedPassword(path) && !loggedIn(r)) {
+      return r->requestAuthentication(LOGIN_REALM, true);
+    }
 
     // Requiring JSON also stops other websites from sending commands through the browser.
     if (!r->contentType().startsWith(api::JSON_TYPE)) return api::fail(r, 415, "Send JSON");
@@ -158,6 +163,8 @@ class UpdateHandler : public AsyncWebHandler {
       const firmware::Info f = firmware::info();
       return api::fail(r, 409, ("The new firmware is still being checked. Try again in " + String(f.secondsLeft) + " s").c_str());
     }
+    // A first Digest try with no file never reaches start(): ask for the login, not "refused".
+    if (owner_ != r && !loggedIn(r)) return r->requestAuthentication(LOGIN_REALM, true);
     if (owner_ != r) return api::fail(r, 400, "The update was refused");
     if (complete_) {
       finish(nullptr);
