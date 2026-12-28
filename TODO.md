@@ -21,16 +21,16 @@ Open work for the battery box heater. Add items as they come up, and tick them o
 - [ ] The fans and the buzzer
 - [ ] Measure what heating costs on cold nights. With night heating off (the default), record a few cold nights of the heater's Ah per day (Power page or Zabbix) next to the solar monitor's daily production. If heating is small next to the solar, leave night heating off for good. If it's large, try night heating and compare
 - [ ] Falling back to the previous WiFi network. Only checked in unit tests: the test networks wouldn't let the heater join
-- [ ] Weak WiFi: fix the antenna first (decided 2026-12-27), and leave the WiFi setup as it is until then
-  - The heater hears the router at about −42 dBm, but the router hears it at about −82 dBm, about 40 dB weaker than the other trailer boards. That's the DevKit's PCB antenna lying flat on the controller board, not the firmware
-  - Through the access point that hears it worst, pings lose 20 to 45% and uploads over WiFi drop partway. Through the other one, uploads worked with no loss
-  - Fix: raise the DevKit on pin extenders so its antenna clears the board and any metal, or swap it for an ESP32 with an external antenna (ESP32-WROOM-32U) mounted outside the box
-  - Then check the signal from the router's side, a firmware update over WiFi end to end, and falling back to the previous network, before the heater goes where USB is hard to reach
+- [ ] Weak WiFi: confirm the fix in 0.2.22 on the 12 V converter, with the sensors and screen connected and USB unplugged. Log the signal from the router's side for an hour
+  - Cause: the ESP32's own power correction slowly turned its transmitter down by 30 to 40 dB, then jumped back ([Espressif issue 19621](https://github.com/espressif/esp-idf/issues/19621)). 0.2.22 limits transmit power to 8.5 dBm
+  - On a USB charger, the router heard it at a steady -59 to -62 dBm for 50 minutes with everything connected. Before, it slid from -42 to -73 dBm in about 7 minutes
+  - A firmware update over WiFi works end to end (2026-12-27)
+  - If it fades again, try an ESP32 with an external antenna (ESP32-WROOM-32U)
 
 ## Firmware
 - [ ] Find a crash seen once on 2026-12-27, right after first-time setup from the setup page ("Started 0.2.20: CRASH"). Repeating the same steps with the USB console recording didn't crash, and four restores didn't either. If it happens again, record the USB console to get the backtrace
 - [x] Connect to the power monitor and solar monitor over WiFi, display only (0.2.20). Addresses are on the System page
-- [ ] Check the connection once both monitors are on the trailer WiFi. The heater is already set to ask their reserved addresses
+- [x] Check the connection once both monitors are on the trailer WiFi. Both answer (2026-12-27)
 - [ ] Use the power monitor's battery voltage and charge, once its real shunt readings are checked:
   - Feed the low-voltage (`lowVolts`) and low-charge (`minSoc`) stops, and the power estimate's voltage
   - A missing or stale reading skips those stops, as now, so a WiFi outage stays harmless

@@ -21,6 +21,8 @@ constexpr uint32_t MIN_FREE = 50000;   // normally about 200000 bytes
 constexpr uint32_t MIN_BLOCK = 34000;  // the largest reply is 32 KB
 // Uploads must carry this header. Another website open in the same browser can't add it.
 constexpr char UPLOAD_HEADER[] = "X-Battery-Heater";
+// The library drops a connection after 3 s without data, which a short WiFi stall can cause.
+constexpr uint32_t UPLOAD_PAUSE_S = 30;
 // HTTP Digest login for system-level changes: user name admin, the device password.
 constexpr char LOGIN_USER[] = "admin";
 constexpr char LOGIN_REALM[] = "battery heater";
@@ -202,6 +204,7 @@ class UpdateHandler : public AsyncWebHandler {
       control::setUpdating(true);
       events::add("%s update started", ui ? "Web page" : "Firmware");
     }
+    r->client()->setRxTimeout(UPLOAD_PAUSE_S);
     r->onDisconnect([this, r] {
       if (owner_ == r) finish("the connection dropped");
     });

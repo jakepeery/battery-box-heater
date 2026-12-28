@@ -9,7 +9,7 @@ One board with the ESP32, all the MOSFETs, and every plug, so the 8 separate mod
 ## Plan
 
 - **Two halves:** heater current on one side with wide copper (2 oz or thicker), and the ESP32 and probes on the other.
-- **ESP32:** socketed, with its antenna past the board's edge and no copper, wires, or plugs near it. On the hand-wired board, the access point hears the ESP32 about 30 dB worse than when it's bare. If taller headers don't fix that, use a WROOM-32U with an external antenna.
+- **ESP32:** socketed, with its antenna past the board's edge and no copper, wires, or plugs near it. The weak signal on the hand-wired board was mostly the ESP32 turning its own transmitter down, fixed in 0.2.22 (see [LESSONS.md](LESSONS.md)). A WROOM-32U with an external antenna is the fallback if the signal isn't enough in the trailer.
 - **MOSFETs:** fully on from 3.3 V, or with a driver chip. The AOD4184s on the current modules are specified at 4.5 V. Aim for well under 0.5 W of heat at 5 A per zone.
 - **Off by default:** a pull-down on every gate, so outputs stay off while the ESP32 starts, restarts, or is missing.
 - **Protection:** a fuse for each zone and fan, reverse polarity and surge protection on the 12 V input, and a diode across each fan and buzzer output.

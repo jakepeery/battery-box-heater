@@ -139,10 +139,18 @@ void logLink(WiFiEvent_t event, WiFiEventInfo_t info) {
                 WiFi.disconnectReasonName(static_cast<wifi_err_reason_t>(reason)), reason);
 }
 
+// Above roughly 10 dBm, some ESP32s slowly turn their own transmit power down by 30 to 40 dB, then
+// jump back (github.com/espressif/esp-idf/issues/19621). The library takes a limit only once the
+// radio is on, so this follows every WiFi.mode().
+void limitPower() {
+  if (!WiFi.setTxPower(WIFI_POWER_8_5dBm)) Serial.println("[WiFi] couldn't limit the transmit power");
+}
+
 void startStation(const Saved& s) {
   WiFi.softAPdisconnect(true);
   WiFi.setHostname(HOSTNAME);
   WiFi.mode(WIFI_STA);
+  limitPower();
   WiFi.setSleep(false);  // power saving causes drops on many routers
   WiFi.setAutoReconnect(false);  // it skips some failures, and would interrupt our own retries
   // Join the strongest access point, not the first one heard.
@@ -193,6 +201,7 @@ void startAp(const Saved& s) {
   WiFi.disconnect();
   const uint8_t channel = pickChannel();
   WiFi.mode(WIFI_AP);
+  limitPower();
   WiFi.setSleep(false);
   const bool ok = WiFi.softAP(s.apName, s.apPassword[0] ? s.apPassword : nullptr, channel);
   Serial.printf("[WiFi] own network \"%s\" %s, channel %u, %s, at %s\n", s.apName, ok ? "is on" : "FAILED TO START",
