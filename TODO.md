@@ -26,6 +26,7 @@ Open work for the battery box heater. Add items as they come up, and tick them o
   - Cause: the ESP32's own power correction slowly turned its transmitter down by 30 to 40 dB, then jumped back ([Espressif issue 19621](https://github.com/espressif/esp-idf/issues/19621)). 0.2.22 limits transmit power to 8.5 dBm
   - On a USB charger, the router heard it at a steady -59 to -62 dBm for 50 minutes with everything connected. Before, it slid from -42 to -73 dBm in about 7 minutes
   - On the 12 V converter, it held -66 to -69 dBm for 50 minutes with no fade and about 3% packet loss. After later restarts on the same converter it was -51 to -55 dBm. Why that first run was weaker isn't known
+  - Overnight on the converter (2026-12-28), it ran over 8 hours with no restart and no lost connection logged. The router heard it at -54 dBm at the start and -54 to -55 dBm in the morning, with 2% packet loss
   - A firmware update over WiFi works end to end (2026-12-27)
   - If it fades again, try an ESP32 with an external antenna (ESP32-WROOM-32U)
 
