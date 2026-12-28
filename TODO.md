@@ -21,9 +21,11 @@ Open work for the battery box heater. Add items as they come up, and tick them o
 - [ ] The fans and the buzzer
 - [ ] Measure what heating costs on cold nights. With night heating off (the default), record a few cold nights of the heater's Ah per day (Power page or Zabbix) next to the solar monitor's daily production. If heating is small next to the solar, leave night heating off for good. If it's large, try night heating and compare
 - [ ] Falling back to the previous WiFi network. Only checked in unit tests: the test networks wouldn't let the heater join
-- [ ] Weak WiFi: confirm the fix in 0.2.22 on the 12 V converter, with the sensors and screen connected and USB unplugged. Log the signal from the router's side for an hour
+- [ ] Check the WiFi signal from the router's side once the heater is installed in the trailer. The batteries and metal around it could weaken it. On the bench it was -51 to -69 dBm on the 12 V converter
+- [x] Weak WiFi: confirm the fix in 0.2.22 on the 12 V converter, with the sensors and screen connected and USB unplugged (2026-12-27)
   - Cause: the ESP32's own power correction slowly turned its transmitter down by 30 to 40 dB, then jumped back ([Espressif issue 19621](https://github.com/espressif/esp-idf/issues/19621)). 0.2.22 limits transmit power to 8.5 dBm
   - On a USB charger, the router heard it at a steady -59 to -62 dBm for 50 minutes with everything connected. Before, it slid from -42 to -73 dBm in about 7 minutes
+  - On the 12 V converter, it held -66 to -69 dBm for 50 minutes with no fade and about 3% packet loss. After later restarts on the same converter it was -51 to -55 dBm. Why that first run was weaker isn't known
   - A firmware update over WiFi works end to end (2026-12-27)
   - If it fades again, try an ESP32 with an external antenna (ESP32-WROOM-32U)
 
