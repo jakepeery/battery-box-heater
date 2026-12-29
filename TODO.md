@@ -16,6 +16,8 @@ Open work for the battery box heater. Add items as they come up, and tick them o
 - [ ] Choose the custom board's details: see "Still to decide" in [docs/BOARD.md](docs/BOARD.md)
 
 ## Calibration and real testing
+- [ ] Check which sensor plug goes where before calibrating. On 2026-12-27 the 8-probe string was on bus A (GPIO 4) and the 3-probe string on bus B (GPIO 15), the opposite of earlier. Temperatures stay right, because probes are tracked by their own IDs, but a cable warning could name the wrong box
+- [ ] Assign the rest of the probes to their places. On 2026-12-28, 3 probes were unassigned and 6 places were empty
 - [ ] Calibrate the probes in place
 - [ ] Heating under automatic control, on a cold night
 - [ ] The fans and the buzzer
