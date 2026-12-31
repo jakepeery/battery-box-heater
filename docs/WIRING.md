@@ -75,12 +75,27 @@ The XY-MOS module has no optocoupler. Its control `GND` pin, `VIN−`, and the E
 
 ### Layout on the controller plate
 
+As built (2026-12-31, before the power wires were fitted):
+
+![The controller plate with its eight modules labeled](controller-plate.jpg)
+
+Each module was confirmed by switching its output on by itself (§7 lists the pins). Seen as in the photo, with the ESP32 at the top:
+
+| Row | Left | | | Right |
+| --- | --- | --- | --- | --- |
+| Top | Spare | Fan 2 | Zone 4 (H4) | Zone 2 (H2) |
+| Bottom | Buzzer | Fan 1 | Zone 3 (H3) | Zone 1 (H1) |
+
+The two probe connectors at the top right are marked with their zones: 3 and 4 (box B) on the left, 1 and 2 (box A) on the right.
+
+The planned layout, for the negative bar and the power wires:
+
 ![Power layout on the controller plate](power-layout.png)
 
 The plate and boards stay where they are. The drawing is to scale, turned so the module screw terminals point up. The `VIN−` and `OUT−` sides may be swapped; check the module labels. Fan and buzzer output wires aren't shown.
 
 - **Negative bar:** in the empty area above the buck converter, about 73 × 65 mm. It needs at least 7 positions: the 10 AWG wire, four zones, the fans and buzzer (daisy-chained, 18 AWG), and the buck.
-- **Zones** use the four modules at the open end of the plate, nearest the bar. Fans, buzzer, and spare use the other four. The modules are identical, so only the signal plugs move, and the firmware doesn't change. Label each plug by its output first.
+- **Zones** use the four modules on the right in the photo, below the ESP32. Fans, buzzer, and spare use the other four. This differs from the drawing, which has the zones at the open end nearest the bar, so plan the zones' `VIN−` wires to the bar for that extra length. The modules are identical, so only the signal plugs decide which is which.
 - **Power wires** enter at the end away from the ESP32. Probe, display, and signal wires stay at the ESP32's end.
 - **Signal leads:** shorten them and run them down the gap beside the ESP32 board.
 
@@ -102,6 +117,10 @@ Each zone is one plate on one XY-MOS module. It has two 50 °C thermal switches 
                   └─────────────────────┘
 ```
 
+Plate 2 during assembly, seen from the underside. The two switches are at the top, in series, each at the end of a pad. The yellow cover between the pads holds the plate probe and the wires. The return wire wasn't connected yet:
+
+![Underside of plate 2 with two heater pads, two thermal switches in series and the probe cover](heater-plate.jpg)
+
 - **The pads and thermal switches are live at 12 V even when the zone is off,** because the module only opens the negative side. Pull that box's heater fuse (F1A or F1B) before working on its plates. Turning the zone off isn't enough.
 - **Keep the zone return wire (pads to `OUT−`) from touching ground.** If it does, the pads heat and the controller can't stop them; only the thermal switches limit them. Use loom or a grommet wherever it passes an edge.
 - **VERIFY** before wiring: with the power off, `VIN+` to `OUT+` reads about 0 Ω. Then run one zone with nothing on `VIN+` before wiring the rest. If the module doesn't work that way, feed its `VIN+` from the heater positive too.
@@ -119,6 +138,14 @@ Each zone is one plate on one XY-MOS module. It has two 50 °C thermal switches 
 - Control wire (JST): any small gauge.
 
 ### Protecting the foam
+
+A compartment before its plate goes in. The plate rests on the wood ledge, and the foil-faced insulation is cut out under each pad:
+
+![Battery compartment with foil-faced insulation cut out under the two pads](battery-compartment.jpg)
+
+One battery box during assembly, with a pair of batteries in one compartment and the probe connector board on the end:
+
+![Battery box with two batteries in one compartment and the probe board on the end](battery-box.jpg)
 
 The bottom foam is 1" pink XPS, which softens at around 165 °F.
 
