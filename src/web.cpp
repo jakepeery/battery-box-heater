@@ -3,12 +3,15 @@
 #include <LittleFS.h>
 #include <Update.h>
 
+#include <new>
+
 #include "api.h"
 #include "control.h"
 #include "diag.h"
 #include "display.h"
 #include "events.h"
 #include "firmware.h"
+#include "heap_memory.h"
 #include "lock.h"
 #include "net.h"
 
@@ -17,7 +20,7 @@ namespace web {
 namespace {
 
 constexpr size_t MAX_BODY = 8192;
-constexpr uint32_t MIN_FREE = 50000;   // normally about 200000 bytes
+constexpr uint32_t MIN_FREE = 50000;   // normally about 130000 bytes
 constexpr uint32_t MIN_BLOCK = 34000;  // the largest reply is 32 KB
 // Uploads must carry this header. Another website open in the same browser can't add it.
 constexpr char UPLOAD_HEADER[] = "X-Battery-Heater";
@@ -34,6 +37,8 @@ bool loggedIn(AsyncWebServerRequest* r) {
   memset(password, 0, sizeof password);
   return ok;
 }
+
+bool memoryLow() { return memory::freeNow() < MIN_FREE || memory::largestBlock() < MIN_BLOCK; }
 
 AsyncWebServer server(80);
 volatile bool uiOk = false;
@@ -65,12 +70,14 @@ class ApiHandler : public AsyncWebHandler {
 
   void handleRequest(AsyncWebServerRequest* r) override {
     // Running out of memory restarts the controller, so refuse before that can happen.
-    if (ESP.getFreeHeap() < MIN_FREE || ESP.getMaxAllocHeap() < MIN_BLOCK) {
-      diag::refused();
-      return r->send(503);
-    }
+    if (memoryLow()) return api::refuse(r);
     const uint32_t started = micros();
-    answer(r);
+    // Other tasks, mostly WiFi, can still use up the memory while this one waits or works.
+    try {
+      answer(r);
+    } catch (const std::bad_alloc&) {
+      return api::refuse(r);
+    }
     diag::request(micros() - started);  // includes waiting for the main loop
   }
 
@@ -244,6 +251,16 @@ class PageHandler : public AsyncWebHandler {
   bool canHandle(AsyncWebServerRequest* r) override { return r->method() == HTTP_GET; }
 
   void handleRequest(AsyncWebServerRequest* r) override {
+    if (memoryLow()) return api::refuse(r);
+    try {
+      sendPage(r);
+    } catch (const std::bad_alloc&) {
+      api::refuse(r);
+    }
+  }
+
+ private:
+  void sendPage(AsyncWebServerRequest* r) {
     String path = r->url();
     const bool isPage = path == "/" || path.endsWith(".html");
     if (isPage) path = net::setupDone() ? "/index.html" : "/setup.html";

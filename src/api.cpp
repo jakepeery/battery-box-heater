@@ -8,6 +8,7 @@
 #include "energy.h"
 #include "events.h"
 #include "firmware.h"
+#include "heap_memory.h"
 #include "net.h"
 #include "peers.h"
 #include "outputs.h"
@@ -20,6 +21,8 @@ namespace api {
 
 namespace {
 
+constexpr size_t REPLY_SPARE = 8192;     // left free beside a reply, for headers and WiFi
+constexpr uint32_t REFUSED_CLOSE_S = 3;  // drops the connection if the browser doesn't
 constexpr char NOT_FOUND[] = "There's nothing at that address";
 
 // A template, because turning object["key"] into a JsonVariant doesn't create the key.
@@ -163,8 +166,8 @@ void getStatus(AsyncWebServerRequest* r) {
   for (uint8_t i = 0; i < sensors::ROLE_COUNT; i++) empty += sensors::forRole(i) == nullptr;
   doc["probes"]["unassigned"] = unassigned;
   doc["probes"]["emptyPlaces"] = empty;
-  doc["freeMemory"] = ESP.getFreeHeap();
-  doc["lowestMemory"] = ESP.getMinFreeHeap();
+  doc["freeMemory"] = memory::freeNow();
+  doc["lowestMemory"] = memory::lowest();
   doc["logUsedKB"] = events::storageUsed() / 1024;
   doc["logTotalKB"] = events::storageTotal() / 1024;
   send(r, 200, doc);
@@ -181,10 +184,10 @@ void getDiagnostics(AsyncWebServerRequest* r) {
   doc["requestSlowestMs"] = d.requestSlowestMs;
   doc["loopStackFree"] = d.loopStackFree;
   doc["webStackFree"] = d.webStackFree;
-  doc["memoryTotal"] = ESP.getHeapSize();
-  doc["memoryFree"] = ESP.getFreeHeap();
-  doc["memoryLowest"] = ESP.getMinFreeHeap();
-  doc["memoryLargestBlock"] = ESP.getMaxAllocHeap();
+  doc["memoryTotal"] = memory::total();
+  doc["memoryFree"] = memory::freeNow();
+  doc["memoryLowest"] = memory::lowest();
+  doc["memoryLargestBlock"] = memory::largestBlock();
   const net::Info w = net::info();
   doc["wifiDrops"] = w.drops;
   doc["wifiMoves"] = w.moves;
@@ -560,7 +563,8 @@ void getPowerHistory(AsyncWebServerRequest* r) {
   const uint16_t hourly = range == "6h" ? 6 : range == "12h" ? 12 : range == "24h" ? 24 : range == "48h" ? 48 : 0;
   const uint16_t days = range == "7d" ? 7 : range == "30d" ? 30 : range == "1y" ? 365 : 0;
   if (!hourly && !days) return fail(r, 400, "The range must be 6h, 12h, 24h, 48h, 7d, 30d, or 1y");
-  AsyncResponseStream* out = r->beginResponseStream("text/csv", hourly || days < 31 ? 8192 : 32768);
+  std::unique_ptr<AsyncResponseStream> out(
+      r->beginResponseStream("text/csv", hourly || days < 31 ? 8192 : 32768));
   out->addHeader("Cache-Control", "no-store");
   out->print("time");
   for (const char* unit : {"ah", "wh"}) {
@@ -577,7 +581,7 @@ void getPowerHistory(AsyncWebServerRequest* r) {
   };
   if (hourly) energy::eachHour(hourly, line);
   else energy::eachDay(days, line);
-  r->send(out);
+  r->send(out.release());
 }
 
 void getTempHistory(AsyncWebServerRequest* r) {
@@ -669,7 +673,7 @@ void getNetworks(AsyncWebServerRequest* r) {
 
 void getMetrics(AsyncWebServerRequest* r) {
   const uint32_t now = millis();
-  AsyncResponseStream* out = r->beginResponseStream("text/plain; version=0.0.4", 8192);
+  std::unique_ptr<AsyncResponseStream> out(r->beginResponseStream("text/plain; version=0.0.4", 8192));
   out->print("# TYPE battery_heater_temperature_fahrenheit gauge\n");
   for (uint8_t i = 0; i < sensors::ROLE_COUNT; i++) {
     const float f = roleF(i, now);
@@ -712,7 +716,7 @@ void getMetrics(AsyncWebServerRequest* r) {
     out->printf("battery_heater_watt_hours_total{load=\"%s\"} %.3f\n", energy::loadName(i), wh[i]);
   }
   out->printf("# TYPE battery_heater_uptime_seconds gauge\nbattery_heater_uptime_seconds %u\n", now / 1000);
-  r->send(out);
+  r->send(out.release());
 }
 
 // The part of the path between a prefix and a suffix, or empty if it doesn't match.
@@ -728,15 +732,29 @@ String between(const String& path, const char* prefix, const char* suffix) {
 
 void send(AsyncWebServerRequest* r, int code, const JsonDocument& doc) {
   if (doc.overflowed()) {
-    r->send(503, "text/plain", "Out of memory");
+    refuse(r);
     return;
   }
   // The right size up front, so it doesn't grow piece by piece.
-  AsyncResponseStream* out = r->beginResponseStream(JSON_TYPE, measureJson(doc) + 1);
+  const size_t size = measureJson(doc) + 1;
+  if (memory::largestBlock() < size + REPLY_SPARE) {
+    refuse(r);
+    return;
+  }
+  // Held here until it's handed over, so it's freed if memory runs out part way.
+  std::unique_ptr<AsyncResponseStream> out(r->beginResponseStream(JSON_TYPE, size));
   out->setCode(code);
   out->addHeader("Cache-Control", "no-store");
   serializeJson(doc, *out);
-  r->send(out);
+  r->send(out.release());
+}
+
+void refuse(AsyncWebServerRequest* r) {
+  static const char REPLY[] = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+  diag::refused();
+  // Don't close it here: the library is still using the request, and closing would free it.
+  r->client()->setRxTimeout(REFUSED_CLOSE_S);
+  r->client()->write(REPLY, sizeof REPLY - 1);
 }
 
 void fail(AsyncWebServerRequest* r, int code, const char* why) {

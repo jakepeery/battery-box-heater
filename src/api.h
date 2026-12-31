@@ -22,6 +22,8 @@ void send(AsyncWebServerRequest* r, int code, const JsonDocument& doc);
 void fail(AsyncWebServerRequest* r, int code, const char* why);
 // nullptr means it worked.
 void answer(AsyncWebServerRequest* r, const char* why);
+// Memory is too low to answer: sends a bare 503 without allocating a reply.
+void refuse(AsyncWebServerRequest* r);
 
 // Checks a settings backup, and applies it if asked. Lists the changes and problems in
 // result, and returns an HTTP code: 200 means it was usable.

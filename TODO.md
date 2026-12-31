@@ -33,6 +33,9 @@ Open work for the battery box heater. Add items as they come up, and tick them o
   - If it fades again, try an ESP32 with an external antenna (ESP32-WROOM-32U)
 
 ## Firmware
+- [x] Fix the crash from running out of memory (0.2.23, installed 2026-12-30). What was tested is in [LESSONS.md](docs/LESSONS.md)
+- [ ] Notice a WiFi connection that carries no traffic, and restart WiFi or the controller. In a test that left 548 bytes of memory free, WiFi jammed: it still said connected, but nothing got through for over 7 minutes until a restart, even though the memory had come back. Decide what to check (such as the router answering) so that being away from the internet or a router restart doesn't cause needless restarts
+- [ ] Make the new-firmware check use the network. It asks the controller's own address, which never leaves the chip, so it passed while the heater couldn't be reached. An update that breaks WiFi traffic wouldn't roll back
 - [ ] Find a crash seen once on 2026-12-27, right after first-time setup from the setup page ("Started 0.2.20: CRASH"). Repeating the same steps with the USB console recording didn't crash, and four restores didn't either. If it happens again, record the USB console to get the backtrace
 - [x] Connect to the power monitor and solar monitor over WiFi, display only (0.2.20). Addresses are on the System page
 - [x] Check the connection once both monitors are on the trailer WiFi. Both answer (2026-12-27)

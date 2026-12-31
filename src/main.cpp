@@ -14,6 +14,7 @@
 #include "energy.h"
 #include "events.h"
 #include "firmware.h"
+#include "heap_memory.h"
 #include "lock.h"
 #include "net.h"
 #include "peers.h"
@@ -44,7 +45,7 @@ static void logBoot() {
   Serial.printf("[Boot] %s rev %u, %u cores, %u MHz\n", ESP.getChipModel(), ESP.getChipRevision(), ESP.getChipCores(),
                 ESP.getCpuFreqMHz());
   Serial.printf("[Boot] flash %u KB, free memory %u bytes, PSRAM %u bytes\n", ESP.getFlashChipSize() / 1024,
-                ESP.getFreeHeap(), ESP.getPsramSize());
+                memory::freeNow(), ESP.getPsramSize());
 }
 
 // PlatformIO updates are checked against the device password. The PC's copy is in its untracked

@@ -9,6 +9,7 @@
 #include "api.h"
 #include "control.h"
 #include "firmware.h"
+#include "heap_memory.h"
 #include "events.h"
 #include "net.h"
 #include "outputs.h"
@@ -248,8 +249,8 @@ void printCsv(uint32_t now) {
 }
 
 void printStatus(uint32_t now) {
-  Serial.printf("[Status] up %u s, free memory %u bytes (lowest %u)\n", now / 1000, ESP.getFreeHeap(),
-                ESP.getMinFreeHeap());
+  Serial.printf("[Status] up %u s, free memory %u bytes (lowest %u)\n", now / 1000, memory::freeNow(),
+                memory::lowest());
   const net::Info wifi = net::info();
   Serial.printf("[Status] web page at http://%s%s\n", wifi.ip, wifi.passwordSet ? "" : " (no password set yet)");
   for (uint8_t o = 0; o < OUT_COUNT; o++) {
