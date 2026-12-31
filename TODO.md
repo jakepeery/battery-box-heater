@@ -19,6 +19,8 @@ Open work for the battery box heater. Add items as they come up, and tick them o
 - [ ] Check which sensor plug goes where before calibrating. On 2026-12-27 the 8-probe string was on bus A (GPIO 4) and the 3-probe string on bus B (GPIO 15), the opposite of earlier. Temperatures stay right, because probes are tracked by their own IDs, but a cable warning could name the wrong box
 - [ ] Assign the rest of the probes to their places. On 2026-12-28, 3 probes were unassigned and 6 places were empty
 - [ ] Calibrate the probes in place
+- [ ] Check the probe offsets in warm water, about 100 °F. On 2026-12-30, nine probes were set to 32 °F in ice water. The recently bought ones read 5 to 6 °F low, although their serial numbers look genuine. With the offsets, all nine also agreed within 1 °F at room temperature
+- [ ] Test the probe ending 0035 (it stopped answering on 2026-12-30) and any new ones in ice water before using them. They have no offset yet
 - [ ] Heating under automatic control, on a cold night
 - [ ] The fans and the buzzer
 - [ ] Measure what heating costs on cold nights. With night heating off (the default), record a few cold nights of the heater's Ah per day (Power page or Zabbix) next to the solar monitor's daily production. If heating is small next to the solar, leave night heating off for good. If it's large, try night heating and compare
