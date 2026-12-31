@@ -4,6 +4,10 @@
 #include <Preferences.h>
 #include <WiFi.h>
 #include <esp_task_wdt.h>
+#include <lwip/icmp.h>
+#include <lwip/inet_chksum.h>
+#include <lwip/ip4.h>
+#include <lwip/sockets.h>
 
 #include "wall_clock.h"
 #include "lock.h"
@@ -19,6 +23,8 @@ constexpr uint32_t REBOOT_MAGIC = 0x57494649;
 constexpr uint8_t MAX_FOUND = 20;
 constexpr uint32_t SCAN_LIMIT_MS = 20000;
 constexpr uint8_t MAX_NOTES = 3;
+constexpr uint32_t PING_WAIT_MS = 1000;
+constexpr uint16_t PING_ID = 0x4248;
 
 struct Saved {
   char apName[33] = "";
@@ -67,10 +73,13 @@ volatile bool joinFailed = false;
 volatile bool joinHeard = false;
 volatile uint8_t lastReason = 0;  // why the last join failed
 volatile bool associated = false;  // an access point let it in, since the try started
+volatile bool otherHeard = false;  // set by any task, cleared by ours
 bool wifiReboot = false;
 // Only the WiFi task uses these.
 WifiPolicy policy;
 RoamPolicy roam;
+RouterCheck router;
+char joinedName[33] = "";  // the network router is about
 uint32_t scanStartedAt = 0;
 bool roamLook = false;  // this scan is for a stronger access point
 
@@ -240,7 +249,7 @@ void act(WifiAction a, const Saved& s, bool previous) {
     case WifiAction::Reboot: {
       StateLock lock;
       if (outputs::anyOn()) return;
-      Serial.println("[WiFi] offline for 30 minutes, restarting");
+      Serial.println("[WiFi] restarting the controller");
       rebootMark = REBOOT_MAGIC;
       delay(200);
       ESP.restart();
@@ -341,6 +350,46 @@ const char* reasonText(uint8_t reason) {
 
 void refreshInfo();
 
+// Pings the router once and waits up to PING_WAIT_MS. Being unable to ask counts as no answer.
+bool pingRouter() {
+  const uint32_t gateway = WiFi.gatewayIP();
+  if (!gateway) return false;
+  const int s = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
+  if (s < 0) return false;
+  static uint16_t sequence = 0;
+  icmp_echo_hdr ask = {};
+  ICMPH_TYPE_SET(&ask, ICMP_ECHO);
+  ask.id = htons(PING_ID);
+  ask.seqno = htons(++sequence);
+  ask.chksum = inet_chksum(&ask, sizeof ask);
+  sockaddr_in to = {};
+  to.sin_family = AF_INET;
+  to.sin_addr.s_addr = gateway;
+  bool answered = false;
+  if (sendto(s, &ask, sizeof ask, 0, reinterpret_cast<sockaddr*>(&to), sizeof to) == sizeof ask) {
+    const uint32_t started = millis();
+    uint32_t spent = 0;
+    // Other pings' answers arrive here too, so keep looking until ours does.
+    while (!answered && (spent = millis() - started) < PING_WAIT_MS) {
+      timeval wait = {0, static_cast<suseconds_t>((PING_WAIT_MS - spent) * 1000)};
+      if (wait.tv_usec >= 1000000) wait.tv_usec = 999999;
+      setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof wait);
+      uint8_t buf[64];
+      const int n = recv(s, buf, sizeof buf, 0);
+      if (n < static_cast<int>(sizeof(ip_hdr))) continue;
+      const ip_hdr* ip = reinterpret_cast<const ip_hdr*>(buf);
+      const size_t at = IPH_HL(ip) * 4;
+      if (n < static_cast<int>(at + sizeof(icmp_echo_hdr))) continue;
+      icmp_echo_hdr reply;
+      memcpy(&reply, buf + at, sizeof reply);
+      answered = ICMPH_TYPE(&reply) == ICMP_ER && reply.id == ask.id && reply.seqno == ask.seqno &&
+                 ip->src.addr == gateway;
+    }
+  }
+  close(s);
+  return answered;
+}
+
 // Saves a new trailer network once it has joined, or puts the old one back. The caller holds
 // the mutex.
 void checkTrial(WifiState state, uint32_t now) {
@@ -387,6 +436,43 @@ void switchToPrevious() {
   refreshInfo();
   note("Couldn't reach %s (%s), so it joined %s, the previous network, and uses it now", old.name,
        reasonText(lastReason), saved.name);
+}
+
+void note(const char* format, ...) __attribute__((format(printf, 1, 2)));
+
+// Joined, but is anything getting through? Design: docs/DESIGN.md, "Connected, but nothing gets through".
+void checkRouter(const Saved& s) {
+  if (policy.state() != WifiState::Connected || WiFi.status() != WL_CONNECTED) return;
+  if (otherHeard) {
+    otherHeard = false;
+    router.otherTraffic(millis());
+  }
+  if (router.timeToPing(millis()) && pingRouter()) router.routerAnswered(millis());
+  {
+    Guard g;
+    if (trying || changed) return;  // a new network's try has its own way back
+  }
+  if (rebootHeld) return;  // an update is running
+  constexpr unsigned MINUTES = RouterCheck::SILENT_MS / 60000;
+  switch (router.tick(outputs::anyOn(), millis())) {
+    case RouterAction::None: return;
+    case RouterAction::RestartWifi: {
+      {
+        Guard g;
+        note("WiFi was connected, but nothing got through for %u min. Restarting WiFi", MINUTES);
+      }
+      WiFi.mode(WIFI_OFF);  // frees everything the WiFi library holds
+      act(policy.rejoin(millis()), s, false);
+      return;
+    }
+    case RouterAction::Reboot:
+      {
+        Guard g;
+        note("Restarting WiFi didn't help: still nothing got through for %u min. Restarting the controller", MINUTES);
+      }
+      delay(1000);  // the main loop writes that to the event log
+      act(WifiAction::Reboot, s, false);
+  }
 }
 
 // Remembers that this name and password work, so a later refusal is treated as temporary.
@@ -439,7 +525,7 @@ void task(void*) {
     if (!skip) act(action, s, policy.onPrevious());
     first = false;
 
-    const WifiState state = policy.state();
+    WifiState state = policy.state();
     if (state == WifiState::Connected && rebootMark) rebootMark = 0;
     {
       Guard g;
@@ -451,12 +537,15 @@ void task(void*) {
       }
     }
     pollScan(s);
+    checkRouter(s);
+    state = policy.state();  // checkRouter may have started a new join
     {
       Guard g;
       const bool own = state == WifiState::ApSetup || state == WifiState::ApOnly;
       const IPAddress ip = own ? WiFi.softAPIP() : WiFi.localIP();
       current.state = state;
       snprintf(current.ip, sizeof current.ip, "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+      current.working = state == WifiState::Connected && router.working(millis());
       current.signal = state == WifiState::Connected ? WiFi.RSSI() : 0;
       strlcpy(current.accessPoint, state == WifiState::Connected ? WiFi.BSSIDstr().c_str() : "",
               sizeof current.accessPoint);
@@ -474,6 +563,10 @@ void task(void*) {
         markProven(s);
         wallclock::startNtp();
         roam.joined(now);
+        const String name = WiFi.SSID();
+        router.joined(name == joinedName, millis());
+        strlcpy(joinedName, name.c_str(), sizeof joinedName);
+        otherHeard = false;
       }
       lastState = state;
     }
@@ -656,6 +749,7 @@ int8_t scanResults(Found* out, uint8_t max) {
   return n;
 }
 
+void heardOther() { otherHeard = true; }
 void holdReboot(bool hold) { rebootHeld = hold; }
 bool wasWifiReboot() { return wifiReboot; }
 

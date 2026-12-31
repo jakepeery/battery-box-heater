@@ -38,13 +38,14 @@ void store(const char* key, const char* value) {
   else if (prefs.isKey(key)) prefs.remove(key);
 }
 
-// Asks this controller's own web server for its status, through the network, so the check
-// covers WiFi, the network stack, and the web server's task. Returns why it failed, or
-// nullptr.
+// Asks this controller's own web server for its status, which covers the network stack and the
+// web server's task. That request never leaves the chip, so on the trailer's WiFi the router or
+// another device must have answered lately too. Returns why it failed, or nullptr.
 const char* check() {
   const net::Info w = net::info();
   const bool wantTrailer = w.network[0] && !w.apOnly;
   if (wantTrailer && w.state != WifiState::Connected) return "the trailer's WiFi";
+  if (wantTrailer && !w.working) return "an answer from the router or another device";
   IPAddress ip;
   if (!ip.fromString(w.ip) || ip == IPAddress(0, 0, 0, 0)) return "a WiFi address";
 

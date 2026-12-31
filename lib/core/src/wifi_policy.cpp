@@ -82,6 +82,46 @@ WifiAction WifiPolicy::tick(const WifiInputs& in, uint32_t now) {
   return WifiAction::None;
 }
 
+WifiAction WifiPolicy::rejoin(uint32_t now) {
+  offlineSince_ = now;
+  return join(now);
+}
+
+void RouterCheck::joined(bool sameNetwork, uint32_t now) {
+  if (!sameNetwork) routerAnswers_ = restartedWifi_ = false;
+  lastHeard_ = now;
+  heard_ = pinged_ = false;
+}
+
+bool RouterCheck::timeToPing(uint32_t now) {
+  if (pinged_ && now - lastPing_ < PING_EVERY_MS) return false;
+  pinged_ = true;
+  lastPing_ = now;
+  return true;
+}
+
+void RouterCheck::routerAnswered(uint32_t now) {
+  routerAnswers_ = true;
+  heard(now);
+}
+
+void RouterCheck::heard(uint32_t now) {
+  heard_ = true;
+  restartedWifi_ = false;
+  lastHeard_ = now;
+}
+
+RouterAction RouterCheck::tick(bool busy, uint32_t now) {
+  if (!routerAnswers_ || now - lastHeard_ < SILENT_MS) return RouterAction::None;
+  if (!restartedWifi_) {
+    restartedWifi_ = true;
+    lastHeard_ = now;
+    return RouterAction::RestartWifi;
+  }
+  // After a reboot, the router must answer again before this can act, so it can't go in circles.
+  return busy ? RouterAction::None : RouterAction::Reboot;
+}
+
 void RoamPolicy::joined(uint32_t now) {
   if (moving(now)) return;  // keep the long wait
   since_ = now;

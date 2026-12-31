@@ -909,6 +909,113 @@ static void test_wifi_stays_put_on_a_good_signal() {
   for (uint32_t t = 0; t < 3 * HOUR; t += 1000) TEST_ASSERT_FALSE(r.timeToLook(-55, t));
 }
 
+// Runs a RouterCheck for a while with nothing getting through, and counts what it asks for.
+struct Asked {
+  int restarts = 0, reboots = 0;
+};
+static Asked silence(RouterCheck& r, uint32_t from, uint32_t to, bool busy = false) {
+  Asked a;
+  for (uint32_t t = from; t <= to; t += 1000) {
+    const RouterAction x = r.tick(busy, t);
+    a.restarts += x == RouterAction::RestartWifi;
+    a.reboots += x == RouterAction::Reboot;
+    if (x == RouterAction::RestartWifi) r.joined(true, t);  // it joins again, but it doesn't help
+    if (x == RouterAction::Reboot) break;
+  }
+  return a;
+}
+
+static void test_router_silence_restarts_wifi_then_the_controller() {
+  RouterCheck r;
+  r.joined(false, 0);
+  r.routerAnswered(1000);
+  Asked a = silence(r, 2000, 1000 + RouterCheck::SILENT_MS - 1000);
+  TEST_ASSERT_EQUAL(0, a.restarts + a.reboots);
+  a = silence(r, 1000 + RouterCheck::SILENT_MS, 1000 + RouterCheck::SILENT_MS + 60000);
+  TEST_ASSERT_EQUAL(1, a.restarts);
+  TEST_ASSERT_EQUAL(0, a.reboots);
+  a = silence(r, 370000, HOUR);
+  TEST_ASSERT_EQUAL(0, a.restarts);
+  TEST_ASSERT_EQUAL(1, a.reboots);
+}
+
+static void test_router_check_starts_over_once_wifi_works_again() {
+  RouterCheck r;
+  r.joined(false, 0);
+  r.routerAnswered(1000);
+  TEST_ASSERT_EQUAL(1, silence(r, 2000, 310000).restarts);
+  r.routerAnswered(320000);
+  const Asked a = silence(r, 321000, 320000 + RouterCheck::SILENT_MS + 1000);
+  TEST_ASSERT_EQUAL(1, a.restarts);  // WiFi first again, not the controller
+  TEST_ASSERT_EQUAL(0, a.reboots);
+}
+
+// First start, the controller's own network, and routers that ignore pings all look like this.
+static void test_router_check_does_nothing_until_a_router_has_answered() {
+  RouterCheck r;
+  Asked a = silence(r, 0, 24 * HOUR);
+  TEST_ASSERT_EQUAL(0, a.restarts + a.reboots);
+  r.joined(false, 0);
+  r.otherTraffic(1000);  // a browser opened the page, then went away
+  a = silence(r, 2000, 24 * HOUR);
+  TEST_ASSERT_EQUAL(0, a.restarts + a.reboots);
+}
+
+static void test_router_check_forgets_the_last_network() {
+  RouterCheck r;
+  r.joined(false, 0);
+  r.routerAnswered(1000);
+  r.joined(false, 60000);  // another network, whose router ignores pings
+  const Asked a = silence(r, 61000, 24 * HOUR);
+  TEST_ASSERT_EQUAL(0, a.restarts + a.reboots);
+}
+
+static void test_router_check_counts_other_traffic() {
+  RouterCheck r;
+  r.joined(false, 0);
+  r.routerAnswered(1000);
+  for (uint32_t t = 2000; t < 2 * HOUR; t += 1000) {  // the router is down, but another device still answers
+    if (t % 30000 == 0) r.otherTraffic(t);
+    TEST_ASSERT_TRUE(r.tick(false, t) == RouterAction::None);
+  }
+}
+
+static void test_router_check_never_reboots_while_heating() {
+  RouterCheck r;
+  r.joined(false, 0);
+  r.routerAnswered(1000);
+  const Asked a = silence(r, 2000, 3 * HOUR, true);
+  TEST_ASSERT_EQUAL(1, a.restarts);
+  TEST_ASSERT_EQUAL(0, a.reboots);
+}
+
+static void test_router_check_working_needs_a_recent_answer() {
+  RouterCheck r;
+  TEST_ASSERT_FALSE(r.working(0));
+  r.joined(false, 1000);
+  TEST_ASSERT_FALSE(r.working(2000));  // joined isn't enough
+  TEST_ASSERT_TRUE(r.timeToPing(2000));
+  TEST_ASSERT_FALSE(r.timeToPing(3000));
+  TEST_ASSERT_TRUE(r.timeToPing(2000 + RouterCheck::PING_EVERY_MS));
+  r.routerAnswered(3000);
+  TEST_ASSERT_TRUE(r.working(3000 + RouterCheck::RECENT_MS));
+  TEST_ASSERT_FALSE(r.working(3000 + RouterCheck::RECENT_MS + 1));
+}
+
+static void test_wifi_rejoins_when_nothing_gets_through() {
+  WifiPolicy w;
+  WifiInputs in;
+  in.haveNetwork = in.proven = true;
+  w.begin(in, 0);
+  in.linkUp = true;
+  w.tick(in, 5000);
+  TEST_ASSERT_TRUE(w.state() == WifiState::Connected);
+  TEST_ASSERT_TRUE(w.rejoin(400000) == WifiAction::StartStation);
+  TEST_ASSERT_TRUE(w.state() == WifiState::Connecting);
+  w.tick(in, 405000);
+  TEST_ASSERT_TRUE(w.state() == WifiState::Connected);
+}
+
 static void test_quietest_channel() {
   TEST_ASSERT_EQUAL(1, quietestChannel(nullptr, 0));
   const SeenNetwork crowded[] = {{1, -40}, {1, -70}, {8, -45}, {11, -80}};
@@ -990,6 +1097,14 @@ int main() {
   RUN_TEST(test_wifi_gives_up_on_a_stuck_attempt);
   RUN_TEST(test_wifi_moves_to_a_much_stronger_access_point);
   RUN_TEST(test_wifi_stays_put_on_a_good_signal);
+  RUN_TEST(test_router_silence_restarts_wifi_then_the_controller);
+  RUN_TEST(test_router_check_starts_over_once_wifi_works_again);
+  RUN_TEST(test_router_check_does_nothing_until_a_router_has_answered);
+  RUN_TEST(test_router_check_forgets_the_last_network);
+  RUN_TEST(test_router_check_counts_other_traffic);
+  RUN_TEST(test_router_check_never_reboots_while_heating);
+  RUN_TEST(test_router_check_working_needs_a_recent_answer);
+  RUN_TEST(test_wifi_rejoins_when_nothing_gets_through);
   RUN_TEST(test_quietest_channel);
   RUN_TEST(test_network_names_and_passwords);
   return UNITY_END();

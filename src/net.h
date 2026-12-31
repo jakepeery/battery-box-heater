@@ -23,6 +23,7 @@ struct Info {
   char accessPoint[18] = "";  // its hardware address, empty if not connected
   char trying[33] = "";  // a new trailer network being tried, empty if none
   uint16_t tryLeft = 0;  // seconds before it gives up on that one
+  bool working = false;  // on the trailer's WiFi, and the router or another device answered lately
   char lastChange[120] = "";  // how the last network change went
 };
 
@@ -61,6 +62,9 @@ bool takeNote(char* out, size_t size);
 void requestScan();
 // Returns how many were copied, or -1 while it's still looking.
 int8_t scanResults(Found* out, uint8_t max);
+
+// Another device's request or reply got through. Shows that WiFi works, not just that it's joined.
+void heardOther();
 
 // Keeps WiFi from restarting the controller during an update.
 void holdReboot(bool hold);

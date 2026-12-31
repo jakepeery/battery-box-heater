@@ -35,6 +35,9 @@ class WifiPolicy {
   // Call about once a second.
   WifiAction tick(const WifiInputs& in, uint32_t now);
 
+  // Joined, but nothing gets through: start the join again. See RouterCheck.
+  WifiAction rejoin(uint32_t now);
+
   WifiState state() const { return state_; }
   // True while it's trying the previous network, because the saved one didn't join. Once it
   // joins, the caller makes it the saved one and calls previousJoined().
@@ -57,6 +60,39 @@ class WifiPolicy {
   uint32_t offlineSince_ = 0;
   bool rebootUsed_ = false;
   bool onPrevious_ = false;
+};
+
+// WiFi can say it's connected while nothing gets through. It did after running out of memory, and
+// only a restart ended it. This notices, using a ping to the router and any request or reply
+// from another device. It does nothing until a router has answered a ping, because some never
+// do, and nothing while the controller isn't joined to the trailer's WiFi.
+enum class RouterAction : uint8_t { None, RestartWifi, Reboot };
+
+class RouterCheck {
+ public:
+  static constexpr uint32_t PING_EVERY_MS = 30000;
+  static constexpr uint32_t SILENT_MS = 300000;  // longer than a router takes to restart
+  static constexpr uint32_t RECENT_MS = 90000;   // room for two lost pings
+
+  // Call each time the trailer's WiFi is joined.
+  void joined(bool sameNetwork, uint32_t now);
+  bool timeToPing(uint32_t now);
+  void routerAnswered(uint32_t now);
+  void otherTraffic(uint32_t now) { heard(now); }  // a request or reply from another device
+  // Call about once a second while joined. busy: an output is on, so don't reboot.
+  RouterAction tick(bool busy, uint32_t now);
+  // Something got through since joining, and lately.
+  bool working(uint32_t now) const { return heard_ && now - lastHeard_ <= RECENT_MS; }
+
+ private:
+  void heard(uint32_t now);
+
+  uint32_t lastHeard_ = 0;
+  uint32_t lastPing_ = 0;
+  bool pinged_ = false;
+  bool heard_ = false;
+  bool routerAnswers_ = false;  // this network's router answers pings
+  bool restartedWifi_ = false;  // and it didn't help yet
 };
 
 // Networks with several access points: the ESP32 never moves to a stronger one by

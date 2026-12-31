@@ -95,6 +95,7 @@ void ask(Which w) {
       why = "the address isn't usable";
     } else {
       const int code = http.GET();
+      if (code > 0) net::heardOther();
       if (code < 0) {
         why = code == HTTPC_ERROR_CONNECTION_REFUSED ? "no answer at that address" : "no reply";
       } else if (code != 200) {

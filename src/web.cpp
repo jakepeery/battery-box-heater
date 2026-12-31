@@ -69,6 +69,8 @@ class ApiHandler : public AsyncWebHandler {
   }
 
   void handleRequest(AsyncWebServerRequest* r) override {
+    // Not the firmware check's own request, which never leaves the chip.
+    if (r->client()->remoteIP() != r->client()->localIP()) net::heardOther();
     // Running out of memory restarts the controller, so refuse before that can happen.
     if (memoryLow()) return api::refuse(r);
     const uint32_t started = micros();
