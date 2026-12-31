@@ -1,6 +1,6 @@
 # Battery bench temperature controller: design
 
-Status: firmware 0.2.24 has automatic control, WiFi, the web UI, the API, logging and probe calibration. It also has firmware rollback, WiFi changes that go back to the old network if the new one fails, the previous network as a fallback, the one device password, three factory resets (USB console, web page, and the BOOT button with the board LED), and reads the power and solar monitors over WiFi for display. It runs on the trailer's board with both probe buses connected. Bench tested: a wrong WiFi password, a successful change to a new trailer network, a restart and a power cut during a WiFi change, all three factory resets (the USB one with PlatformIO's CR LF line endings), logins from `curl --digest` including uploads, and restoring a backup over USB and the web. Still to test on real hardware: reading the power and solar monitors (they aren't on the trailer WiFi yet), falling back to the previous network, heating under automatic control, the fans, and the buzzer. One crash right after first-time setup didn't happen again; see [TODO.md](../TODO.md). The heater no longer reads the battery shunt (0.2.19); see [Battery level](#battery-level-from-the-power-monitor-planned). Wiring is in [WIRING.md](WIRING.md).
+Status: firmware 0.2.25 has automatic control, WiFi, the web UI, the API, logging and probe calibration. It also has firmware rollback, WiFi changes that go back to the old network if the new one fails, the previous network as a fallback, the one device password, three factory resets (USB console, web page, and the BOOT button with the board LED), and reads the power and solar monitors over WiFi for display. It runs on the trailer's board with both probe buses connected. Bench tested: a wrong WiFi password, a successful change to a new trailer network, a restart and a power cut during a WiFi change, all three factory resets (the USB one with PlatformIO's CR LF line endings), logins from `curl --digest` including uploads, and restoring a backup over USB and the web. Still to test on real hardware: reading the power and solar monitors (they aren't on the trailer WiFi yet), falling back to the previous network, heating under automatic control, the fans, and the buzzer. One crash right after first-time setup didn't happen again; see [TODO.md](../TODO.md). The heater no longer reads the battery shunt (0.2.19); see [Battery level](#battery-level-from-the-power-monitor-planned). Wiring is in [WIRING.md](WIRING.md).
 
 This controller keeps the trailer's two battery boxes in a safe temperature range. It heats the batteries in pairs, one pair per aluminum plate, and runs the bench cooling fans. It also estimates how much energy the heating system itself uses.
 
@@ -29,12 +29,12 @@ This controller keeps the trailer's two battery boxes in a safe temperature rang
 
 | Item | Detail |
 | --- | --- |
-| Layout | Two boxes side by side on one bench: box A (batteries 1–4) and box B (batteries 5–8). One controller mounted between them. |
-| Zones | Each box has 2 plates, each holding 2 batteries: zone 1 = batteries 1–2, zone 2 = 3–4 (box A); zone 3 = 5–6, zone 4 = 7–8 (box B). Heating one battery on a shared plate isn't practical, so a zone heats both. |
+| Layout | Two boxes side by side on one bench: box A (batteries 1-1 to 2-2) and box B (batteries 3-1 to 4-2). One controller mounted between them. |
+| Zones | Each box has 2 plates, each holding 2 batteries: zones 1 and 2 are in box A, zones 3 and 4 in box B. Batteries are named by zone and position, so zone 3 holds 3-1 and 3-2; the stored names stay `b1` to `b8`. Heating one battery on a shared plate isn't practical, so a zone heats both. |
 | Batteries | 8 × Weize 12 V 100 Ah LiFePO4, in parallel. The BMS blocks charging at low temperature (check the exact cutoff in the manual). Each BMS acts on its own, so one cold battery stops charging while the rest continue. |
 | Stack | From the top down: 2 batteries, a 12" × 12" × 1/4" aluminum plate (heat spreader), 2 heater pads stuck to the plate's underside (one under each battery), 1" pink XPS foam board in the bottom of the box. The plate's edges rest on a wood ledge around the box. The pads, plate probe, and thermal switches are all fixed to the plate's underside. 1/4" neoprene around the batteries holds them in place and insulates their sides. The plate spreads the heat across both battery bottoms and adds thermal mass, so temperatures change slowly. |
 | Heater pads | 8 × Liliful 12 V 25 W silicone, 80 × 100 mm, 2 per zone wired in parallel. About 5.8 Ω each, so a zone draws about 4.4–5 A and makes about 57 W at 12.8 V or 72 W at 14.4 V. All 4 zones draw about 18–20 A. |
-| Thermal switches | KSD301 normally-closed 50 °C switches, one per pad (8 total), screwed to the plate beside the pad and in series with it. They protect the batteries if a MOSFET fails shorted or the firmware fails, and close again on their own once the plate cools. See [Decision: thermal switches](#decision-thermal-switches). |
+| Thermal switches | KSD301 normally-closed 50 °C switches rated for 10 A, two per plate (8 total), screwed to the plate beside the pads. A plate's two switches are in series and feed both its pads, so either one turns off the whole plate. They protect the batteries if a MOSFET fails shorted or the firmware fails, and close again on their own once the plate cools. See [Decision: thermal switches](#decision-thermal-switches). |
 | Switching | XY-MOS modules (2 × AOD4184 in parallel, switching the negative side, 100k gate pull-down, so they stay off during boot), one per zone. The seller lists a 3.3–20 V trigger and 15 A continuous; a zone draws about 5 A. The MOSFETs themselves are specified at 4.5 V, so confirm one module with the voltage check in [WIRING.md §3](WIRING.md#3-heater-zone-4). The same module switches the fans. |
 | Fans | 2 × 2-wire 12 V computer fans for the whole bench, on/off only. With no tach wire, the firmware can't detect a fan failure directly. The stand-alone temperature relay that runs them today is removed. These are separate from the trailer's roof vent fans. |
 | Summer heat | The heat in the bench comes mostly from the solar MPPT chargers, the inverters, and the 100 A battery charger, not the batteries. A mini split usually keeps the trailer at or below about 78 °F, so the fans have cool air to work with. |
@@ -182,7 +182,7 @@ One bad read never turns a heater off by itself. A bad read is thrown away, and 
 | Firmware update starts | All heaters off until the update finishes and the controller restarts |
 
 - The thermal switches are the backstop against a MOSFET that fails shorted, because the firmware can't switch that zone off.
-- **Limit:** with one plate sensor per zone, a single failed pad (or one tripped thermal switch) isn't detected directly. The zone still heats on the other pad, just more slowly, and the "heating not keeping up" warning catches it if one pad isn't enough. Check each pad's resistance at commissioning and whenever the warning appears.
+- **Limit:** with one plate sensor per zone, a single failed pad isn't detected directly. The zone still heats on the other pad, just more slowly, and the "heating not keeping up" warning catches it if one pad isn't enough. An open thermal switch stops both pads, and "the plate isn't warming" reports it. Check each pad's resistance at commissioning and whenever the warning appears.
 
 ### Fans (one pair for the whole bench)
 
@@ -211,7 +211,7 @@ The firmware sounds the buzzer for conditions that put the batteries at risk. Se
 | Warning | Maximum run time or a drain limit reached | One chirp every 5 min |
 | Warning | Heating not keeping up: a battery below `battLow` (35 °F) for 1 h while its zone is heating | One chirp every 5 min |
 
-- **One alert per problem:** an alert is one condition on one zone, probe, or bus, such as "loose probe, battery 3".
+- **One alert per problem:** an alert is one condition on one zone, probe, or bus, such as "loose probe, battery 2-1".
 - **Silence:** silencing applies to that one alert, urgent or not, and has no time limit. It survives a reboot. Every other alert still sounds.
   - From the UI or API: silence one alert.
   - The ESP32's BOOT button (GPIO 0, read after boot) silences every alert active at that moment with a short press; no extra hardware. A long hold starts a [factory reset](#factory-reset).
@@ -595,7 +595,7 @@ Thermal switches: 8 of the 50 °C ones are needed (some on hand; check the count
    - Note how far apart the two batteries on a plate normally get. Set `probeDiff` well above that.
    - Pull one battery probe loose on purpose and record what it reads.
    - Measure the pad's foam-facing side at full power. It should stay well below 165 °F, where XPS starts to soften.
-   - **Runaway test:** with the batteries off the plate, and someone watching, power a zone directly so the firmware can't turn it off. Confirm both thermal switches open, and record the plate and pad temperatures when they do. Do this for every zone before relying on it.
+   - **Runaway test:** with the batteries off the plate, and someone watching, power a zone directly so the firmware can't turn it off. Confirm a thermal switch opens and cuts both pads, and record the plate and pad temperatures when they do. Do this for every zone before relying on it.
    - In warm weather, run the chargers and inverters hard and record box air with no fan, one fan, and two. Use that to set `fan1On`, `fan2On`, `fanOff`, and `airHigh`.
    - Note the highest plate temperature actually needed, then decide between the 50 °C and 40 °C switches.
    - Repeat on a cold night. Results from a warm shop won't show the real heat loss.
@@ -605,11 +605,11 @@ Thermal switches: 8 of the 50 °C ones are needed (some on hand; check the count
 
 ## Decision: thermal switches
 
-**Decided:** 2026-12-14.
+**Decided:** 2026-12-14. Changed to series wiring by the owner 2026-12-31.
 
-**Decision:** one 50 °C normally-closed switch per pad, screwed to the aluminum plate just beyond the end of its pad, with a thermal pad under it. Each switch is in series with its own pad. These replace the 80 °C switches planned earlier.
+**Decision:** two 50 °C normally-closed switches per plate, each screwed to the aluminum plate just beyond the end of a pad, with a thermal pad under it. The two are in series and feed both pads. The switches used are rated for 10 A, and each carries the whole zone's current, about 5 A. These replace the 80 °C switches planned earlier.
 
-**Why on the plate:** the plate touches the batteries, so its temperature is the one to limit. With a switch per pad, either switch can fail and the other still cuts half the heat.
+**Why on the plate:** the plate touches the batteries, so its temperature is the one to limit. **Why in series:** either switch getting hot cuts all the heat on that plate, and if one sticks closed the other still protects both pads. The first plan, one switch per pad, left half the heat on. The cost is that one switch failing open stops that zone.
 
 | Switch | Trips at (typical ±5 °C) | Result |
 | --- | --- | --- |
@@ -617,7 +617,7 @@ Thermal switches: 8 of the 50 °C ones are needed (some on hand; check the count
 | **50 °C (chosen)** | 113–131 °F | Stays out of the way of normal control. A plate could pass 113 °F before it trips, but the "heater stuck on" alarm should sound well before that. |
 | 80 °C | 167–185 °F | Too hot to protect a battery. |
 
-**Revisit if:** testing shows the plates never need more than about 85 °F. Then fit the 40 °C switches and lower `plateCap` to 85 °F. These switches close again well below their trip point, often 10–20 °C lower, so a 40 °C switch that trips in normal use would leave its pad off for a long time.
+**Revisit if:** testing shows the plates never need more than about 85 °F. Then fit the 40 °C switches and lower `plateCap` to 85 °F. These switches close again well below their trip point, often 10–20 °C lower, so a 40 °C switch that trips in normal use would leave its zone off for a long time.
 
 **Limit:** a pad that peels off the plate can overheat while the plate, and so the switch, stays cool. Check that every pad is fully bonded before closing up the box.
 

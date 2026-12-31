@@ -7,7 +7,7 @@ It was built for a camp trailer with two battery boxes holding 8 × 12 V 100 Ah 
 ## What it does
 
 - **4 heated zones.** Each zone is an aluminum plate holding two batteries, heated by two silicone pads underneath. Every battery and every plate has its own temperature probe.
-- **Fail safe.** An output never runs on a missing or bad reading. If a probe fails, its zone uses another good probe or follows its neighbor zone, and turns off if neither works. A 50 °C thermal switch on each pad protects the batteries if the electronics fail.
+- **Fail safe.** An output never runs on a missing or bad reading. If a probe fails, its zone uses another good probe or follows its neighbor zone, and turns off if neither works. Two 50 °C thermal switches in series on each plate protect the batteries if the electronics fail.
 - **Limits its own battery use.** You set how many amp-hours the heaters may use in 24 hours.
 - **Fans** for the whole bench, on and off by temperature.
 - **Buzzer alarm** for problems that put the batteries at risk.
@@ -22,7 +22,7 @@ It was built for a camp trailer with two battery boxes holding 8 × 12 V 100 Ah 
 | DS18B20 waterproof probes | One per battery, one per plate, one for each box's air |
 | 12 V silicone heater pads | Two per zone |
 | XY-MOS MOSFET modules | One per zone and one per fan. They stay off while the ESP32 starts |
-| KSD301 50 °C normally-closed thermal switches | One per pad, in series with it |
+| KSD301 50 °C normally-closed thermal switches | Two per plate, in series, rated for 10 A |
 | 4.7k resistors | One pull-up per probe bus |
 | SSD1306 0.96" OLED, 12 V buzzer, 12 V fans | Optional |
 
@@ -83,7 +83,7 @@ The firmware is in `src/`, the control logic that the tests cover is in `lib/cor
 
 ## Status
 
-This is a rebuild of the original firmware, now on `main` (firmware 0.2.24). Automatic control, the web pages, the API, logging, probe calibration, the device password, WiFi recovery and the factory resets work on the bench. Heating under automatic control is still being tested on real hardware. The heater can read the trailer power monitor and solar monitor over WiFi for display, which will be checked once those two are on the trailer WiFi. Using their readings for heating is planned. Open work is listed in [TODO.md](TODO.md).
+This is a rebuild of the original firmware, now on `main` (firmware 0.2.25). Automatic control, the web pages, the API, logging, probe calibration, the device password, WiFi recovery and the factory resets work on the bench. Heating under automatic control is still being tested on real hardware. The heater can read the trailer power monitor and solar monitor over WiFi for display, which will be checked once those two are on the trailer WiFi. Using their readings for heating is planned. Open work is listed in [TODO.md](TODO.md).
 
 ## The original firmware
 

@@ -57,7 +57,7 @@ On the web page, open **Probes**, hold one probe in your hand, and wait for it t
 | Place | Meaning |
 | --- | --- |
 | `p1`–`p4` | Plate for zone 1–4 |
-| `b1`–`b8` | Battery 1–8 |
+| `b1`–`b8` | Batteries 1-1, 1-2, 2-1, 2-2, 3-1, 3-2, 4-1, 4-2, in that order |
 | `airA`, `airB` | Box air |
 
 - Assignments are saved and follow the probe's address, so moving its wire doesn't matter.

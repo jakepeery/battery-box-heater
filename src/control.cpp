@@ -237,16 +237,23 @@ const FanControl& fans() { return fanControl; }
 const DrainLimit& drain() { return drainLimit; }
 const AlertList& alerts() { return alertList; }
 
+// Batteries are named by zone and position: 1-1 and 1-2 are on zone 1's plate.
+static void batteryName(uint8_t battery, char* out, size_t size) {
+  snprintf(out, size, "Battery %u-%u", battery / 2u + 1u, battery % 2u + 1u);
+}
+
 void alertText(const Alert& a, char* out, size_t size) {
   const Settings& set = config::settings();
   const uint8_t n = a.index + 1;
   const char* zone = a.index < ZONE_COUNT ? config::zoneName(a.index) : "?";
+  char battery[16];
+  batteryName(a.index, battery, sizeof battery);
   char probe[16] = "?";
   if (a.index < 4) snprintf(probe, sizeof probe, "Plate %u", n);
-  else if (a.index < sensors::AIR_A) snprintf(probe, sizeof probe, "Battery %u", a.index - 3u);
+  else if (a.index < sensors::AIR_A) batteryName(a.index - sensors::BATT1, probe, sizeof probe);
   else if (a.index < sensors::ROLE_COUNT) snprintf(probe, sizeof probe, "Box %c air", a.index == sensors::AIR_A ? 'A' : 'B');
   switch (a.kind) {
-    case AlertKind::BatteryHot: snprintf(out, size, "Battery %u is above %.0f F", n, set[BATT_HIGH]); break;
+    case AlertKind::BatteryHot: snprintf(out, size, "%s is above %.0f F", battery, set[BATT_HIGH]); break;
     case AlertKind::PlateHot: snprintf(out, size, "%s: the plate reached %.0f F", zone, set[PLATE_MAX]); break;
     case AlertKind::StuckOn:
       snprintf(out, size, "%s: the plate is warming with its heater off. Pull fuse F1%c", zone, a.index < 2 ? 'A' : 'B');
@@ -255,7 +262,7 @@ void alertText(const Alert& a, char* out, size_t size) {
     case AlertKind::CoolingWeak: snprintf(out, size, "Box air is still above %.0f F with both fans on", set[AIR_HIGH]); break;
     case AlertKind::ProbeFault: snprintf(out, size, "%s probe stopped answering", probe); break;
     case AlertKind::ProbeStuck: snprintf(out, size, "%s probe hasn't changed in 6 hours", probe); break;
-    case AlertKind::LooseProbe: snprintf(out, size, "Battery %u's probe looks loose: it doesn't match the battery beside it", n); break;
+    case AlertKind::LooseProbe: snprintf(out, size, "%s's probe looks loose: it doesn't match the battery beside it", battery); break;
     case AlertKind::NotHeating: snprintf(out, size, "%s: the plate isn't warming. Check its probe, pads, and fuse", zone); break;
     case AlertKind::Following: snprintf(out, size, "%s is following the zone beside it", zone); break;
     case AlertKind::LongRun: snprintf(out, size, "%s is resting after %.0f hours of heating", zone, set[MAX_RUN]); break;

@@ -38,6 +38,7 @@ Open work for the battery box heater. Add items as they come up, and tick them o
 - [x] Fix the crash from running out of memory (0.2.23, installed 2026-12-30). What was tested is in [LESSONS.md](docs/LESSONS.md)
 - [x] Notice WiFi that's connected but carries no traffic, and make the new-firmware check need real traffic (0.2.24, installed 2026-12-30). With WiFi jammed on purpose, turning it off and on brought it back in 3 s, with no restart
 - [ ] The next step, restarting the controller when that doesn't help, is only unit-tested. The jam cleared before it was needed
+- [ ] Find why 0.2.25 hung once on 2026-12-31, during a manual test of zone 1 with nothing connected. The 30 s watchdog restarted it, which turned the output off. It hung as two headless browsers with sped-up clocks opened its pages, so a flood of requests is the likely cause, not proved. An output can stay on for up to 30 s in a hang. The crash details are in the `coredump` partition until the next crash, and `backup/firmware-0.2.25.elf` decodes them
 - [ ] Find a crash seen once on 2026-12-27, right after first-time setup from the setup page ("Started 0.2.20: CRASH"). Repeating the same steps with the USB console recording didn't crash, and four restores didn't either. If it happens again, record the USB console to get the backtrace
 - [x] Connect to the power monitor and solar monitor over WiFi, display only (0.2.20). Addresses are on the System page
 - [x] Check the connection once both monitors are on the trailer WiFi. Both answer (2026-12-27)
@@ -48,6 +49,7 @@ Open work for the battery box heater. Add items as they come up, and tick them o
 - [ ] Reject a reused login code. The web server doesn't check Digest nonces, so someone on the same network could resend a captured login
 - [x] A new device password reaches PlatformIO updates at once: changing it restarts the controller. Reviewed and installed, but not tested by changing the password on the board (the owner keeps it as it is)
 - [ ] Match the setup network's wording to the other trailer boards, once the WiFi fallback work for them settles it
+- [ ] Name batteries by zone and position (1-1, 1-2, up to 4-2) instead of 1 to 8. The heater's web pages and alerts are done (0.2.25, installed 2026-12-31). The stored place names stay `b1` to `b8`, so saved assignments, backups and monitoring history still work. Still to rename: the Pi and Zabbix dashboards
 
 ## Optional, later
 - [ ] Compare the plates with each other. While both zones in a box are heating, compare how far each plate is above its own batteries and how long its pads were on. This could find a loose plate probe in warm air, which the falling check misses, and one dead pad out of two. Two plates can disagree without showing which is wrong, so use the other box as a tiebreaker. Warn only at first. Collect a few cold nights of logs from all four zones before setting limits

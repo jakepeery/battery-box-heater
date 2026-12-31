@@ -52,7 +52,7 @@ pages.home = {
     h("span", { class: "name" },
       h("span", {}, h("span", { class: "swatch", style: `background:${this.zone === null ? ZONE_COLORS[i] : "none"}` }), z.name),
       h("span", { class: `small ${look}` }, state)),
-    cell(`Bat ${i * 2 + 1}`, z.batteriesF[0], "cell"), cell(`Bat ${i * 2 + 2}`, z.batteriesF[1], "cell"),
+    cell(`Bat ${batteryNumber(i, 0)}`, z.batteriesF[0], "cell"), cell(`Bat ${batteryNumber(i, 1)}`, z.batteriesF[1], "cell"),
     cell("Plate", z.plateF, z.on ? "cell hot" : "cell"));
   },
 
@@ -76,9 +76,9 @@ pages.home = {
   coldest(zones) {
     let best = null;
     zones.forEach((z, i) => z.batteriesF.forEach((f, k) => {
-      if (f !== null && f !== undefined && (!best || f < best.f)) best = { f, n: i * 2 + k + 1 };
+      if (f !== null && f !== undefined && (!best || f < best.f)) best = { f, number: batteryNumber(i, k) };
     }));
-    return this.fact("Coldest battery", best ? temp(best.f, 1) : "--", best ? `Battery ${best.n}` : "No battery probes", "#temps");
+    return this.fact("Coldest battery", best ? temp(best.f, 1) : "--", best ? `Battery ${best.number}` : "No battery probes", "#temps");
   },
 
   heaterUse(p) {
@@ -136,8 +136,8 @@ pages.home = {
 const zoneSeries = (i) => [
   { key: `target${i + 1}`, name: "Plate target", color: "var(--dim)", dashed: true },
   { key: `p${i + 1}`, name: "Plate", color: "var(--s2)" },
-  { key: `b${i * 2 + 1}`, name: `Battery ${i * 2 + 1}`, color: "var(--s1)" },
-  { key: `b${i * 2 + 2}`, name: `Battery ${i * 2 + 2}`, color: "var(--s3)" }];
+  { key: `b${i * 2 + 1}`, name: `Battery ${batteryNumber(i, 0)}`, color: "var(--s1)" },
+  { key: `b${i * 2 + 2}`, name: `Battery ${batteryNumber(i, 1)}`, color: "var(--s3)" }];
 function span(rows, range) {
   const to = Date.now() / 1000;
   const [, seconds, gap] = RANGES[range];

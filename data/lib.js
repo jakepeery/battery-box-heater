@@ -206,10 +206,12 @@ function clock(epoch) {
     : `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
 }
 
+// Batteries are named by zone and position, both counted from 0 here: (0, 1) is "1-2".
+const batteryNumber = (zone, position) => `${zone + 1}-${position + 1}`;
 const PLACES = {
   p1: "Plate 1", p2: "Plate 2", p3: "Plate 3", p4: "Plate 4",
-  b1: "Battery 1", b2: "Battery 2", b3: "Battery 3", b4: "Battery 4",
-  b5: "Battery 5", b6: "Battery 6", b7: "Battery 7", b8: "Battery 8",
+  b1: "Battery 1-1", b2: "Battery 1-2", b3: "Battery 2-1", b4: "Battery 2-2",
+  b5: "Battery 3-1", b6: "Battery 3-2", b7: "Battery 4-1", b8: "Battery 4-2",
   airA: "Box A air", airB: "Box B air",
 };
 const OUTPUTS = { z1: "Zone 1", z2: "Zone 2", z3: "Zone 3", z4: "Zone 4", fan1: "Fan 1", fan2: "Fan 2", buzzer: "Buzzer", spare: "Spare output" };
