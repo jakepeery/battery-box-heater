@@ -58,8 +58,8 @@ void mountUi() { uiOk = LittleFS.begin(false, "/littlefs", 8, "ui"); }
 // Everything under /api/, in one place, so the first-time password rule can't be missed.
 class ApiHandler : public AsyncWebHandler {
  public:
-  bool canHandle(AsyncWebServerRequest* r) override { return r->url().startsWith("/api/") || r->url() == "/metrics"; }
-  bool isRequestHandlerTrivial() override { return false; }
+  bool canHandle(AsyncWebServerRequest* r) const override { return r->url().startsWith("/api/") || r->url() == "/metrics"; }
+  bool isRequestHandlerTrivial() const override { return false; }
 
   void handleBody(AsyncWebServerRequest* r, uint8_t* data, size_t len, size_t index, size_t total) override {
     if (total > MAX_BODY) return;
@@ -141,12 +141,10 @@ class ApiHandler : public AsyncWebHandler {
 // Firmware and web file uploads. One at a time. Only the web server's task uses this.
 class UpdateHandler : public AsyncWebHandler {
  public:
-  bool canHandle(AsyncWebServerRequest* r) override {
-    if (r->url() != "/api/update" || r->method() != HTTP_POST) return false;
-    r->addInterestingHeader(UPLOAD_HEADER);
-    return true;
+  bool canHandle(AsyncWebServerRequest* r) const override {
+    return r->url() == "/api/update" && r->method() == HTTP_POST;
   }
-  bool isRequestHandlerTrivial() override { return false; }
+  bool isRequestHandlerTrivial() const override { return false; }
 
   void handleUpload(AsyncWebServerRequest* r, const String&, size_t index, uint8_t* data, size_t len,
                     bool final) override {
@@ -250,7 +248,7 @@ class UpdateHandler : public AsyncWebHandler {
 // The pages. Until a password is set, there's only the setup page.
 class PageHandler : public AsyncWebHandler {
  public:
-  bool canHandle(AsyncWebServerRequest* r) override { return r->method() == HTTP_GET; }
+  bool canHandle(AsyncWebServerRequest* r) const override { return r->method() == HTTP_GET; }
 
   void handleRequest(AsyncWebServerRequest* r) override {
     if (memoryLow()) return api::refuse(r);
@@ -278,7 +276,7 @@ class PageHandler : public AsyncWebHandler {
       res->addHeader("X-Frame-Options", "DENY");  // no other site may wrap this page
       r->send(res);
     } else if (isPage) {
-      r->send_P(200, "text/html", RESCUE_PAGE);
+      r->send(200, "text/html", RESCUE_PAGE);
     } else {
       r->send(404, "text/plain", "Not found");
     }

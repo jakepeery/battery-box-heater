@@ -1,6 +1,7 @@
 #include "api.h"
 
 #include <memory>
+#include <new>
 
 #include "config.h"
 #include "control.h"
@@ -22,7 +23,6 @@ namespace api {
 namespace {
 
 constexpr size_t REPLY_SPARE = 8192;     // left free beside a reply, for headers and WiFi
-constexpr uint32_t REFUSED_CLOSE_S = 3;  // drops the connection if the browser doesn't
 constexpr char NOT_FOUND[] = "There's nothing at that address";
 
 // A template, because turning object["key"] into a JsonVariant doesn't create the key.
@@ -750,11 +750,13 @@ void send(AsyncWebServerRequest* r, int code, const JsonDocument& doc) {
 }
 
 void refuse(AsyncWebServerRequest* r) {
-  static const char REPLY[] = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
   diag::refused();
-  // Don't close it here: the library is still using the request, and closing would free it.
-  r->client()->setRxTimeout(REFUSED_CLOSE_S);
-  r->client()->write(REPLY, sizeof REPLY - 1);
+  // Replaces any reply that ran out of memory part way.
+  try {
+    r->send(503);
+  } catch (const std::bad_alloc&) {
+    r->abort();  // not even room for that, so drop the connection
+  }
 }
 
 void fail(AsyncWebServerRequest* r, int code, const char* why) {

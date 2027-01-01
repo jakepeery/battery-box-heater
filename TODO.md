@@ -38,7 +38,9 @@ Open work for the battery box heater. Add items as they come up, and tick them o
 - [x] Fix the crash from running out of memory (0.2.23, installed 2026-12-30). What was tested is in [LESSONS.md](docs/LESSONS.md)
 - [x] Notice WiFi that's connected but carries no traffic, and make the new-firmware check need real traffic (0.2.24, installed 2026-12-30). With WiFi jammed on purpose, turning it off and on brought it back in 3 s, with no restart
 - [ ] The next step, restarting the controller when that doesn't help, is only unit-tested. The jam cleared before it was needed
-- [ ] Find why 0.2.25 hung once on 2026-12-31, during a manual test of zone 1 with nothing connected. The 30 s watchdog restarted it, which turned the output off. It hung as two headless browsers with sped-up clocks opened its pages, so a flood of requests is the likely cause, not proved. An output can stay on for up to 30 s in a hang. The crash details are in the `coredump` partition until the next crash, and `backup/firmware-0.2.25.elf` decodes them
+- [x] Find why 0.2.25 hung on 2026-12-31 (fixed in 0.2.26, installed 2026-12-31): a deadlock in the old web server library. See [LESSONS.md](docs/LESSONS.md)
+- [ ] Find what crashed 0.2.25 twice in the first seconds of a request flood on 2026-12-31. The later hang overwrote the records. 0.2.26 hasn't crashed in the same flood
+- [ ] Move the power monitor and solar monitor to the same web server library. They use the old one
 - [ ] Find a crash seen once on 2026-12-27, right after first-time setup from the setup page ("Started 0.2.20: CRASH"). Repeating the same steps with the USB console recording didn't crash, and four restores didn't either. If it happens again, record the USB console to get the backtrace
 - [x] Connect to the power monitor and solar monitor over WiFi, display only (0.2.20). Addresses are on the System page
 - [x] Check the connection once both monitors are on the trailer WiFi. Both answer (2026-12-27)

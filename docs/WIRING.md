@@ -42,16 +42,24 @@ The heater system is a 12 V load, so:
                               └── 20 AWG ──► BUCK IN−
 ```
 
-- **One heater fuse per box.** Each box's 2 zones (4 pads) draw about 9–10 A. A short in one box blows only that box's fuse, and the other box keeps heating.
+- **One heater fuse per box.** Each box's 2 zones (4 pads) draw 7.7 to 9.4 A. A short in one box blows only that box's fuse, and the other box keeps heating.
 
 Notes:
 
 - **Return every negative to the Loads negative bus bar.** The wrong bus bar breaks the shunt readings:
   - **Battery negative bus bar:** the current skips all three shunts, so the state-of-charge reading slowly drifts away from the real charge.
   - **Solar/Charge negative bus bar:** the incoming shunt counts the heaters as negative charging, which corrupts the incoming and outgoing totals.
-- **Check the fuse box's 80 A feed has room.** The heater system adds up to about 20 A (all zones on while charging) on top of the existing 12 V loads: LEDs, vent fans, and devices.
+- **Check the fuse box's 80 A feed has room.** The heaters add up to 18.7 A (all zones on at 14.5 V), and the fans, buzzer and controller a little more, on top of the existing 12 V loads: LEDs, vent fans, and devices.
 - **Fuse at the source end.** F1A, F1B, F2, and F3 are fuse-box circuits. If the fuse box has no free slots, use inline fuses as close to the fuse box as practical.
-- **Pads run above their 12 V rating.** The bus reaches about 14.4 V while charging. At that voltage a 25 W pad draws about 2.5 A and makes about 36 W, so a zone makes about 72 W. The firmware's plate-temperature control and the thermal switches limit how hot the pads get, so this is expected.
+- **Heater current,** from the 3.1 Ω measured on zones 1, 2 and 4 (zone 3 isn't measured yet):
+
+  | | At 12.0 V | At 14.5 V |
+  | --- | --- | --- |
+  | One zone (2 pads) | 3.9 A, 46 W | 4.7 A, 68 W |
+  | One box (2 zones) | 7.7 A, 93 W | 9.4 A, 136 W |
+  | All 4 zones | 15.5 A, 186 W | 18.7 A, 271 W |
+
+- **Pads run above their 12 V rating.** The bus reaches about 14.5 V while charging. At that voltage a zone makes about 68 W, or 34 W from each 25 W pad. The firmware's plate-temperature control and the thermal switches limit how hot the pads get, so this is expected.
 - **Heater positives skip the controller.** The module's `VIN+` and `OUT+` are tied together and it switches only the negative side, so each box's positive goes straight from the fuse to the box and splits there to its two zones. The only 12 V positive on the controller plate is the buck's.
 - **Set the buck output before connecting the ESP32.** Adjust it to 5.0 V with a meter.
 - **USB and VIN together:** avoid powering the ESP32 from USB and VIN at the same time unless you've confirmed your DevKit has a diode protecting the USB port. **VERIFY**.
@@ -78,6 +86,12 @@ The XY-MOS module has no optocoupler. Its control `GND` pin, `VIN−`, and the E
 As built (2026-12-31, before the power wires were fitted):
 
 ![The controller plate with its eight modules labeled](controller-plate.jpg)
+
+With the power wires fitted, the same day:
+
+![The controller panel with its power wires, lever connectors and probe wiring](controller-wired.jpg)
+
+![Close-up of the eight modules with their signal and power wires](modules-wired.jpg)
 
 Each module was confirmed by switching its output on by itself (§7 lists the pins). Seen as in the photo, with the ESP32 at the top:
 
