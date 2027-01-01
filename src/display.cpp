@@ -18,10 +18,14 @@ namespace {
 
 constexpr uint8_t OLED_ADDRESS = 0x3C;
 constexpr uint32_t REDRAW_MS = 1000;
-constexpr uint32_t PAGE_MS = 6000;
+constexpr uint32_t ZONES_MS = 4000;
+constexpr uint32_t STATUS_MS = 1000;  // the address, which is rarely needed
+constexpr uint32_t ALERT_MS = 4000;   // the same page, long enough to read an alert
 Adafruit_SSD1306 oled(128, 64, &Wire, -1);
 bool connected = false;
 uint32_t lastDrawAt = 0;
+bool showingZones = false;
+uint32_t pageStartedAt = 0;
 volatile uint8_t updatePercent = 0;
 
 void printRole(uint8_t role, uint32_t now) {
@@ -50,6 +54,16 @@ void begin() {
 
 namespace {
 
+// The worst active alert, or nullptr.
+const Alert* worstAlert() {
+  const Alert* worst = nullptr;
+  for (uint8_t i = 0; i < AlertList::MAX; i++) {
+    const Alert& a = control::alerts().at(i);
+    if (a.kind < AlertKind::Count && a.active && (!worst || a.kind < worst->kind)) worst = &a;
+  }
+  return worst;
+}
+
 void statusPage(uint32_t now) {
   const net::Info wifi = net::info();
   const bool own = wifi.state == WifiState::ApSetup || wifi.state == WifiState::ApOnly;
@@ -68,13 +82,7 @@ void statusPage(uint32_t now) {
   uint8_t answering = 0;
   for (uint8_t i = 0; i < sensors::count(); i++) answering += sensors::at(i).filter.usable(now);
   oled.printf("%u probes  %.0fAh/24h\n", answering, energy::heaterAh24());
-  // The worst active alert, if there is one.
-  const Alert* worst = nullptr;
-  for (uint8_t i = 0; i < AlertList::MAX; i++) {
-    const Alert& a = control::alerts().at(i);
-    if (a.kind < AlertKind::Count && a.active && (!worst || a.kind < worst->kind)) worst = &a;
-  }
-  if (worst) {
+  if (const Alert* worst = worstAlert()) {
     char text[120];
     control::alertText(*worst, text, 64);
     oled.printf("%s%s", isUrgent(worst->kind) ? "!! " : "! ", text);
@@ -114,13 +122,18 @@ void updatePage() {
 void poll(uint32_t now) {
   if (!connected || now - lastDrawAt < REDRAW_MS) return;
   lastDrawAt = now;
+  const uint32_t pageMs = showingZones ? ZONES_MS : worstAlert() ? ALERT_MS : STATUS_MS;
+  if (now - pageStartedAt >= pageMs) {
+    showingZones = !showingZones;
+    pageStartedAt = now;
+  }
   oled.clearDisplay();
   oled.setCursor(0, 0);
   if (const char* text = button::message(now)) {
     oled.print(text);
   } else if (control::updating()) {
     updatePage();
-  } else if (!net::setupDone() || (now / PAGE_MS) % 2 == 0) {
+  } else if (!net::setupDone() || !showingZones) {
     statusPage(now);
   } else {
     zonesPage(now);

@@ -10,7 +10,7 @@ const MODES = [["auto", "Automatic"], ["heat-off", "Fans only"], ["all-off", "Al
 const ZONE_COLORS = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)"];
 
 pages.home = {
-  title: "Home", icon: "home", range: "6h", zone: null,
+  title: "Home", icon: "home", range: savedRange("home", "6h"), zone: null,
   build(root) {
     this.rows = null;
     this.mode = h("div");
@@ -19,7 +19,7 @@ pages.home = {
     this.title = h("h2", { class: "grow" });
     this.legend = h("div");
     this.graph = h("div", {}, h("p", { class: "dim" }, "Loading..."));
-    const picker = rangePicker(["30m", "1h", "3h", "6h", "12h", "24h", "48h", "7d"], this.range, (r) => { this.range = r; this.load(); });
+    const picker = rangePicker("home", ["30m", "1h", "3h", "6h", "12h", "24h", "48h", "7d"], this.range, (r) => { this.range = r; this.load(); });
     root.append(h("div", { class: "home stack" }, this.mode, this.facts, h("div", { class: "grid2" }, this.zones,
       h("section", { class: "card tight" }, h("div", { class: "row spread" }, this.title, picker), this.graph, this.legend))));
     this.load();
@@ -150,9 +150,9 @@ const noHistory = () => h("p", { class: "dim" }, app.status && !app.status.time
 // ---- Temperatures ----
 
 pages.temps = {
-  title: "Temperatures", short: "Temps", icon: "chart", range: "24h",
+  title: "Temperatures", short: "Temps", icon: "chart", range: savedRange("temps", "24h"),
   build(root) {
-    const picker = rangePicker(["30m", "1h", "3h", "6h", "12h", "24h", "48h", "7d", "14d"], this.range, (r) => { this.range = r; this.load(); });
+    const picker = rangePicker("temps", ["30m", "1h", "3h", "6h", "12h", "24h", "48h", "7d", "14d"], this.range, (r) => { this.range = r; this.load(); });
     this.download = h("a", { class: "button", download: true }, "Download CSV");
     this.graphs = h("div", { class: "grid2" });
     this.legend = charts.legend([
@@ -204,7 +204,7 @@ const LOADS = [
   { id: "fans", name: "Fans", color: "var(--s5)" }, { id: "controller", name: "Controller", color: "var(--s6)" }];
 
 pages.power = {
-  title: "Power", icon: "bolt", range: "24h", unit: "ah",
+  title: "Power", icon: "bolt", range: savedRange("power", "24h"), unit: "ah",
   build(root) {
     this.now = h("section", { class: "card live" });
     this.pickers = h("div", { class: "row" });
@@ -230,7 +230,7 @@ pages.power = {
     const unitName = unit === "ah" ? "Ah" : "Wh";
     const hourly = range.endsWith("h");
     show(this.pickers,
-      h("div", { class: "grow" }, rangePicker(["6h", "12h", "24h", "48h", "7d", "30d", "1y"], range, (r) => { this.range = r; this.load(); })),
+      h("div", { class: "grow" }, rangePicker("power", ["6h", "12h", "24h", "48h", "7d", "30d", "1y"], range, (r) => { this.range = r; this.load(); })),
       choice("Unit", [["ah", "Ah"], ["wh", "Wh"]], unit, (u) => { this.unit = u; this.load(); }));
     try {
       const rows = parseCsv(await getText(`/api/power/history?range=${range}`));

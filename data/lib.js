@@ -180,8 +180,23 @@ const RANGES = {
   "12h": ["12 hours", 43200, 540], "24h": ["24 hours", 86400, 900], "48h": ["2 days", 172800, 1800], "7d": ["7 days", 604800, 5400],
   "14d": ["14 days", 1209600, 10800], "30d": ["30 days"], "1y": ["1 year"],
 };  // name, seconds, and the longest space between readings (seconds) that still counts as unbroken
-function rangePicker(keys, current, onPick) {
-  return h("select", { class: "range", "aria-label": "Time range", onchange: (e) => onPick(e.currentTarget.value) },
+// Each page's time range is kept in this browser. Storage can be blocked, for example in a private window.
+function savedRange(page, otherwise) {
+  try {
+    const key = localStorage.getItem(`range-${page}`);
+    return RANGES[key] ? key : otherwise;
+  } catch (e) {
+    return otherwise;
+  }
+}
+
+function saveRange(page, key) {
+  try { localStorage.setItem(`range-${page}`, key); } catch (e) { /* it just won't be remembered */ }
+}
+
+function rangePicker(page, keys, current, onPick) {
+  const pick = (key) => { saveRange(page, key); onPick(key); };
+  return h("select", { class: "range", "aria-label": "Time range", onchange: (e) => pick(e.currentTarget.value) },
     keys.map((k) => h("option", { value: k, selected: k === current }, RANGES[k][0])));
 }
 

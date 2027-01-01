@@ -1,6 +1,6 @@
 # Battery bench temperature controller: design
 
-Status: firmware 0.2.26 has automatic control, WiFi, the web UI, the API, logging and probe calibration. It also has firmware rollback, WiFi changes that go back to the old network if the new one fails, the previous network as a fallback, the one device password, three factory resets (USB console, web page, and the BOOT button with the board LED), and reads the power and solar monitors over WiFi for display. It runs on the trailer's board with both probe buses connected. Bench tested: a wrong WiFi password, a successful change to a new trailer network, a restart and a power cut during a WiFi change, all three factory resets (the USB one with PlatformIO's CR LF line endings), logins from `curl --digest` including uploads, and restoring a backup over USB and the web. Still to test on real hardware: reading the power and solar monitors (they aren't on the trailer WiFi yet), falling back to the previous network, heating under automatic control, the fans, and the buzzer. One crash right after first-time setup didn't happen again; see [TODO.md](../TODO.md). The heater no longer reads the battery shunt (0.2.19); see [Battery level](#battery-level-from-the-power-monitor-planned). Wiring is in [WIRING.md](WIRING.md).
+Status: firmware 0.2.27 has automatic control, WiFi, the web UI, the API, logging and probe calibration. It also has firmware rollback, WiFi changes that go back to the old network if the new one fails, the previous network as a fallback, the one device password, three factory resets (USB console, web page, and the BOOT button with the board LED), and reads the power and solar monitors over WiFi for display. It runs on the trailer's board with both probe buses connected. Bench tested: a wrong WiFi password, a successful change to a new trailer network, a restart and a power cut during a WiFi change, all three factory resets (the USB one with PlatformIO's CR LF line endings), logins from `curl --digest` including uploads, and restoring a backup over USB and the web. Still to test on real hardware: reading the power and solar monitors (they aren't on the trailer WiFi yet), falling back to the previous network, heating under automatic control, the fans, and the buzzer. One crash right after first-time setup didn't happen again; see [TODO.md](../TODO.md). The heater no longer reads the battery shunt (0.2.19); see [Battery level](#battery-level-from-the-power-monitor-planned). Wiring is in [WIRING.md](WIRING.md).
 
 This controller keeps the trailer's two battery boxes in a safe temperature range. It heats the batteries in pairs, one pair per aluminum plate, and runs the bench cooling fans. It also estimates how much energy the heating system itself uses.
 
@@ -479,16 +479,15 @@ Startup and display behavior:
 
 - **Boot:** all outputs low, no output test, then one short buzzer chirp. A zone can heat only after its sensors are valid and fresh, or it has a neighbor to follow.
 - **OLED pages, rotating:**
-  1. Status and IP
-  2. Zones: both battery temperatures, plate temperature and target, and state for each of the 4 zones
-  3. Fans and power now
+  1. Status and address, for 1 s, or 4 s while there's an active alert to read
+  2. Zones, for 4 s: plate temperature and target, both battery temperatures and whether it's heating for each of the 4 zones, then box air and the fans
 
 ### Web UI pages
 
 | Page | Contents |
 | --- | --- |
 | Home | Everything on one phone screen: mode; the coldest battery; heater Ah used in the last 24 h; fans; every zone's battery and plate temperatures and state; box air; and a graph. The graph shows the colder battery in each zone, or one zone in full when you tap it. |
-| Temperatures | Graphs per zone (30 min to 14 d) with heater on-times shaded; CSV download. |
+| Temperatures | Graphs per zone (30 min to 14 d) with heater on-times shaded; CSV download. This page, Home and Power each remember the time range you last picked, in that browser. |
 | Power | Live W/A by category; stacked graph (6 h to 1 y); totals for today, yesterday, 7 days, 30 days, and since reset (Ah and Wh); per-zone table. |
 | Settings | Every adjustable setting, with its default and allowed range (see [Settings](#settings)), grouped as heating, drain limit, fans, alarms, probe checks, power estimate, and testing. Zone names and whether each zone is used are here too, so a zone can't be turned off by accident from Home. |
 | Events | The event log. |
