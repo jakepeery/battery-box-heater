@@ -43,7 +43,7 @@ Nothing turns on until this is done, including commands typed on the serial cons
 
 1. **Remove the old loads from GPIO 13 and 23.** They used to drive the solar and charger relays.
 2. Go through the checklist in [WIRING.md §9](WIRING.md#9-pre-power-checklist).
-3. Leave the heater fuses F1A and F1B out until the probes are assigned.
+3. Keep the heater pads disconnected until the probes are assigned. Fuse B also powers the controller, so leaving the fuses out isn't an option.
 4. Don't power the ESP32 from USB and the 12 V converter together unless you've confirmed that your board allows it.
 
 ## Step 1: find and assign the probes
@@ -80,7 +80,7 @@ On the web page, open **Probes**, hold one probe in your hand, and wait for it t
 
 ## Step 2: check the outputs
 
-With the heater fuses still out, use the **Test** page or these commands:
+With the heater pads still disconnected, use the **Test** page or these commands:
 
 1. `on fan1 10`, then `on fan2 10`. Each fan runs for 10 seconds.
 2. `on buzzer 2`.
@@ -90,7 +90,7 @@ A zone refuses to turn on until its plate probe is assigned and working.
 
 ## Step 3: heat one zone
 
-Put in that box's heater fuse and stay with it.
+With the 12 V off, connect that zone's pads. Then turn the 12 V on and stay with it. Watch the plate for 5 minutes before switching anything on: if it warms while off, see the screw warning in [WIRING.md](WIRING.md#3-heater-zone-4).
 
 The temperatures are also logged once a minute and can be downloaded from the **Temps** page, once the controller knows the time. Opening the web page sets it.
 

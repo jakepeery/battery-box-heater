@@ -13,7 +13,7 @@ Open work for the battery box heater. Add items as they come up, and tick them o
 - [ ] See a thermal switch open at about 122 °F (50 °C), with the 12 V off, a heat gun on one switch and a meter across it. The ones used are rated for 10 A. None opened on 2026-12-31 with plate 2 at 116 °F, as expected
 - [ ] Check the lever block's printed rating covers about 19 A, and that its yellow and blue groups each have a path to negative
 - [ ] Keep the insulation's foil away from the thermal switch terminals, which are live whenever the heater fuse is in
-- [ ] Consider feeding the buzzer separately from the heaters. If it shares their fuse, a blown fuse silences the alarm too
+- [ ] Move the buzzer's positive from the fans' feed to fuse B, and fit the small inline fuses. See [WIRING.md](docs/WIRING.md)
 - [ ] Confirm the Weize BMS charge cutoff temperature
 - [ ] Check the chargers' and inverters' manuals for the air temperature where they start cutting output, and keep `fan2On` below the lowest one
 - [ ] Choose the custom board's details: see "Still to decide" in [docs/BOARD.md](docs/BOARD.md)

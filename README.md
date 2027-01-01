@@ -44,7 +44,7 @@ Each probe bus needs its own 4.7k pull-up from the data line to 3.3 V. The pins 
 
 ## Getting started
 
-1. **Wire it** following [docs/WIRING.md](docs/WIRING.md), and go through its pre-power checklist. Leave the heater fuses out for now.
+1. **Wire it** following [docs/WIRING.md](docs/WIRING.md), and go through its pre-power checklist. Leave the heater pads disconnected for now.
 2. **Load the firmware and web pages.** Install [PlatformIO](https://platformio.org/) (the VS Code extension is easiest), plug the ESP32 into USB, and run:
 
    ```text
@@ -55,7 +55,7 @@ Each probe bus needs its own 4.7k pull-up from the data line to 3.3 V. The pins 
    Later updates can be uploaded from the web page's **System** page. If a new firmware can't reach WiFi and answer web requests within a few minutes, the controller goes back to the one it had before.
 3. **Set it up.** Join the open WiFi network `battery_heater`, open `http://192.168.4.1`, pick your WiFi, and make up a password for the controller's own network. After that, open `http://batteryheater.local` on your WiFi.
 4. **Assign the probes.** On the **Probes** page, hold each probe in your hand until it's marked as warming fastest, then choose where it belongs. The **Calibrate** button sets every probe's correction at once from a glass of ice water.
-5. **Test the outputs** from the **Test** page, then put the fuses in and heat one zone at a time while you watch.
+5. **Test the outputs** from the **Test** page, then connect the pads and heat one zone at a time while you watch.
 6. **Choose Automatic** on the Home page. Stay nearby for its first full heating run.
 
 A new controller starts in **All off** and switches nothing on by itself until you choose Automatic. Steps 4 to 6 are covered in detail in [docs/BRINGUP.md](docs/BRINGUP.md).

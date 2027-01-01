@@ -177,7 +177,7 @@ One bad read never turns a heater off by itself. A bad read is thrown away, and 
 | A required sensor is missing or stale and the zone can't fall back or follow its neighbor | Zone off. Resumes when its sensors recover or the neighbor can be followed. |
 | Either battery above `battStop` (70 °F) | Zone off. Resumes through the normal `heatOn` check. |
 | Plate above `plateMax` (115 °F). The batteries sit directly on the plate, so this stays close to the LiFePO4 charging limit (113 °F). | Zone off. Resumes when the plate drops below the current target. |
-| Plate rises more than `offRise` (5 °F) in `offWindow` (15 min) while the zone is off, starting 10 min after it switched off | Urgent "heater stuck on" alarm. The firmware can't turn off a shorted MOSFET, so pull that box's heater fuse (F1A or F1B). |
+| Plate rises more than `offRise` (5 °F) in `offWindow` (15 min) while the zone is off, starting 10 min after it switched off | Urgent "heater stuck on" alarm. The firmware can't turn off a shorted MOSFET, so pull that box's fuse (A or B). |
 | `maxRun` reached, or a drain limit reached | Zone rests, or all heaters stop |
 | Firmware update starts | All heaters off until the update finishes and the controller restarts |
 
