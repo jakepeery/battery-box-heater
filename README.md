@@ -69,6 +69,7 @@ A new controller starts in **All off** and switches nothing on by itself until y
 | [docs/DESIGN.md](docs/DESIGN.md) | How the control works, every setting and its default, the web pages, the full API, storage, and the design decisions |
 | [docs/BOARD.md](docs/BOARD.md) | Notes for a future circuit board |
 | [docs/LESSONS.md](docs/LESSONS.md) | What went wrong with WiFi, the password, reset and updates, and how to avoid it |
+| [docs/STORY.md](docs/STORY.md) | How it got built, with photos, including the parts that went wrong |
 
 ## Building and testing
 
