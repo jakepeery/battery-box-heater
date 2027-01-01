@@ -44,10 +44,14 @@ An ESP32 runs everything, with one MOSFET module for each zone and fan, one for 
 
 **The plugs that kept breaking.** Wires kept snapping off at the back of the small white probe connectors. The insulation on my wire was too thick for them, so the crimps were too tight.
 
-**The crashes.** The controller ran out of memory once and restarted. It has also hung once, and its watchdog timer restarted it. The first is fixed. The second is still being looked into, and no heater gets power until it's understood.
+**The crashes.** The controller ran out of memory once and restarted. Another time it hung until its watchdog timer restarted it. The crash record showed two parts of the web server library each waiting for the other, which a burst of web requests could set off. A flood of requests on purpose made the old version restart three times in under a minute. With a newer library, the same flood didn't.
+
+**The heaters that turned themselves on.** The first time the heater wiring had 12 V on it, two plates started warming with every output off, and telling them to stop did nothing. The MOSFET modules switch the negative side, and I had put both wires on the `+` screws. Those two are joined inside the module, so the pads were simply connected all the time. Testing the outputs earlier hadn't shown it, because no pads were connected yet. Moving the wires to the `−` screws fixed it, and [WIRING.md](WIRING.md) now has a meter check to catch it first.
 
 ## Where it is now
 
-As of December 31, 2026, all 14 probes are in place and all eight outputs have been tested with nothing connected. Next is heating one zone at a time, with someone watching. After that, the batteries go back in the trailer, and then it needs a properly cold night.
+As of December 31, 2026, all four zones have been heated one at a time, and each warmed only its own plate. Ten minutes took a plate with batteries on it from about 75 °F to 105 °F. I let one empty plate run up to the 115 °F safety limit, and the controller cut the power and sounded the alarm.
+
+The thermal switches still need to be seen tripping. After that, the batteries go back in the trailer with their probes pressed against their sides, and then it needs a properly cold night.
 
 What's left is in [TODO.md](../TODO.md).

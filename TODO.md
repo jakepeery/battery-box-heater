@@ -5,24 +5,41 @@ Open work for the battery box heater. Add items as they come up, and tick them o
 ## Decide with the owner
 - [x] Where the heater gets battery charge and voltage: from the trailer power monitor over WiFi (decided 2026-12-27). The heater's own shunt reading was removed in 0.2.19
 - [ ] Whether to keep the batteries warm all the time or let them cool at night (night heating). Answer it with the measurement under "Calibration and real testing"
-- [ ] Whether to fit the OLED screen. The board LED now shows the BOOT button reset steps without it
+- [x] Whether to fit the OLED screen. It's fitted, and since 0.2.27 shows the temperatures for 4 s and the address for 1 s
 
 ## Physical setup
 - [ ] Work through the pre-power checklist in [docs/WIRING.md](docs/WIRING.md#9-pre-power-checklist)
 - [ ] Confirm the old GPIO 13 output (an XY-MOS module) stays off during boot
-- [ ] Confirm the switches on the plates are the 50 °C ones, are normally closed, and are rated for at least 5 A
+- [ ] See a thermal switch open at about 122 °F (50 °C), with the 12 V off, a heat gun on one switch and a meter across it. The ones used are rated for 10 A. None opened on 2026-12-31 with plate 2 at 116 °F, as expected
+- [ ] Check the lever block's printed rating covers about 19 A, and that its yellow and blue groups each have a path to negative
+- [ ] Keep the insulation's foil away from the thermal switch terminals, which are live whenever the heater fuse is in
+- [ ] Consider feeding the buzzer separately from the heaters. If it shares their fuse, a blown fuse silences the alarm too
 - [ ] Confirm the Weize BMS charge cutoff temperature
 - [ ] Check the chargers' and inverters' manuals for the air temperature where they start cutting output, and keep `fan2On` below the lowest one
 - [ ] Choose the custom board's details: see "Still to decide" in [docs/BOARD.md](docs/BOARD.md)
 
 ## Calibration and real testing
 - [ ] Check which sensor plug goes where before calibrating. On 2026-12-27 the 8-probe string was on bus A (GPIO 4) and the 3-probe string on bus B (GPIO 15), the opposite of earlier. Temperatures stay right, because probes are tracked by their own IDs, but a cable warning could name the wrong box
-- [ ] Assign the rest of the probes to their places. On 2026-12-28, 3 probes were unassigned and 6 places were empty
+- [x] Assign the probes to their places. All 14 are assigned. The eight battery probes were identified by warming each one by hand. On 2026-12-31 heating zones 2, 3 and 4 by themselves also warmed the probes held near each plate, and not the other zones'. 4-2 moved only 1.5 °F. 1-1 and 1-2 weren't close enough to plate 1 to show anything
 - [ ] Calibrate the probes in place
 - [ ] Check the probe offsets in warm water, about 100 °F. On 2026-12-30, nine probes were set to 32 °F in ice water. The recently bought ones read 5 to 6 °F low, although their serial numbers look genuine. With the offsets, all nine also agreed within 1 °F at room temperature
-- [ ] Test the probe ending 0035 (it stopped answering on 2026-12-30) and any new ones in ice water before using them. They have no offset yet
-- [ ] Heating under automatic control, on a cold night
-- [ ] The fans and the buzzer
+- [ ] Test the probe ending 0035 (box A air) in ice water. It's the only one of the 14 with no offset tested
+- [x] Heat each zone by itself (2026-12-31, room about 75 °F). Each zone's output was on for 10 min, except zone 2, which was stopped at 110 °F after about 7.6 min. Only the zone's own plate warmed each time
+
+  | Zone | Batteries on it | Start | End of heating |
+  | --- | --- | --- | --- |
+  | 1 | Yes | 79.9 °F | 105.6 °F |
+  | 2 | No | 84.0 °F | 110 °F |
+  | 3 | No | 76.1 °F | 107.6 °F |
+  | 4 | Yes | 75.3 °F | 104.6 °F |
+
+- [x] The 115 °F plate shutoff and its alarm (zone 2, 2026-12-31). The current went to zero and the buzzer sounded
+- [x] Zone resistance: 3.1 Ω on all four, saved in the settings
+- [x] Connections under load: nothing felt hot after zone 1's 10 min run. Zones 2 to 4 not checked by hand
+- [ ] Put the battery probes in their final places, at mid-height on the sides under the neoprene and away from the plate, before choosing Automatic. A probe lying near a plate reads the plate's heat: 2-1 rose 11 °F in 7.6 min with no battery there
+- [ ] Heating under automatic control, on a cold night. The owner's settings to try first: heat from 36 to 38 °F, plates from 60 up to 90 °F, and the staying-cold alert at 33 °F. If a zone can't keep up, raise the 90 °F limit first
+- [x] The buzzer (2026-12-31)
+- [ ] The fans, running under automatic control
 - [ ] Measure what heating costs on cold nights. With night heating off (the default), record a few cold nights of the heater's Ah per day (Power page or Zabbix) next to the solar monitor's daily production. If heating is small next to the solar, leave night heating off for good. If it's large, try night heating and compare
 - [ ] Falling back to the previous WiFi network. Only checked in unit tests: the test networks wouldn't let the heater join
 - [ ] Check the WiFi signal from the router's side once the heater is installed in the trailer. The batteries and metal around it could weaken it. On the bench it was -51 to -69 dBm on the 12 V converter
@@ -39,7 +56,7 @@ Open work for the battery box heater. Add items as they come up, and tick them o
 - [x] Notice WiFi that's connected but carries no traffic, and make the new-firmware check need real traffic (0.2.24, installed 2026-12-30). With WiFi jammed on purpose, turning it off and on brought it back in 3 s, with no restart
 - [ ] The next step, restarting the controller when that doesn't help, is only unit-tested. The jam cleared before it was needed
 - [x] Find why 0.2.25 hung on 2026-12-31 (fixed in 0.2.26, installed 2026-12-31): a deadlock in the old web server library. See [LESSONS.md](docs/LESSONS.md)
-- [ ] Find what crashed 0.2.25 twice in the first seconds of a request flood on 2026-12-31. The later hang overwrote the records. 0.2.26 hasn't crashed in the same flood
+- [ ] Find what crashed 0.2.25 twice in the first seconds of a request flood on 2026-12-31. The later hang overwrote the records. 0.2.26 didn't crash in the same flood
 - [ ] Move the power monitor and solar monitor to the same web server library. They use the old one
 - [ ] Find a crash seen once on 2026-12-27, right after first-time setup from the setup page ("Started 0.2.20: CRASH"). Repeating the same steps with the USB console recording didn't crash, and four restores didn't either. If it happens again, record the USB console to get the backtrace
 - [x] Connect to the power monitor and solar monitor over WiFi, display only (0.2.20). Addresses are on the System page
