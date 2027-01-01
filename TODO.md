@@ -57,7 +57,7 @@ Open work for the battery box heater. Add items as they come up, and tick them o
 - [ ] The next step, restarting the controller when that doesn't help, is only unit-tested. The jam cleared before it was needed
 - [x] Find why 0.2.25 hung on 2026-12-31 (fixed in 0.2.26, installed 2026-12-31): a deadlock in the old web server library. See [LESSONS.md](docs/LESSONS.md)
 - [ ] Find what crashed 0.2.25 twice in the first seconds of a request flood on 2026-12-31. The later hang overwrote the records. 0.2.26 didn't crash in the same flood
-- [ ] Move the power monitor and solar monitor to the same web server library. They use the old one
+- [x] Install the same web server library on the power monitor (its 0.1.12, installed 2026-12-31). The solar monitor uses the built-in WebServer, so it isn't affected
 - [ ] Find a crash seen once on 2026-12-27, right after first-time setup from the setup page ("Started 0.2.20: CRASH"). Repeating the same steps with the USB console recording didn't crash, and four restores didn't either. If it happens again, record the USB console to get the backtrace
 - [x] Connect to the power monitor and solar monitor over WiFi, display only (0.2.20). Addresses are on the System page
 - [x] Check the connection once both monitors are on the trailer WiFi. Both answer (2026-12-27)
