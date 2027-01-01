@@ -121,7 +121,7 @@ The plate and boards stay where they are. The drawing is to scale, turned so the
 Each zone is one plate on one XY-MOS module. It has two 50 °C thermal switches in series, then 2 pads in parallel. Either switch opening turns off both pads. Why: [DESIGN.md, Decision: thermal switches](DESIGN.md#decision-thermal-switches).
 
 ```text
- FUSE A or B ──► SWITCH a ──► SWITCH b ──┬──► PAD a ──┐
+ FUSE A or B ───► SWITCH a ──► SWITCH b ──┬──► PAD a ──┐
  (split per zone                          │            │
   in the battery box)                     └──► PAD b ──┤
                                                        │ zone return
