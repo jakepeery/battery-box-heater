@@ -51,7 +51,7 @@ Notes:
   - **Solar/Charge negative bus bar:** the incoming shunt counts the heaters as negative charging, which corrupts the incoming and outgoing totals.
 - **Check the fuse box's 80 A feed has room.** The heaters add up to 18.7 A (all zones on at 14.5 V), and the fans, buzzer and controller a little more, on top of the existing 12 V loads: LEDs, vent fans, and devices.
 - **Fuse at the source end.** F1A, F1B, F2, and F3 are fuse-box circuits. If the fuse box has no free slots, use inline fuses as close to the fuse box as practical.
-- **Heater current,** from the 3.1 Ω measured on zones 1, 2 and 4 (zone 3 isn't measured yet):
+- **Heater current,** from the 3.1 Ω measured on every zone:
 
   | | At 12.0 V | At 14.5 V |
   | --- | --- | --- |
@@ -138,7 +138,13 @@ Plate 2 during assembly, seen from the underside. The two switches are at the to
 - **The pads and thermal switches are live at 12 V even when the zone is off,** because the module only opens the negative side. Pull that box's heater fuse (F1A or F1B) before working on its plates. Turning the zone off isn't enough.
 - **Keep the zone return wire (pads to `OUT−`) from touching ground.** If it does, the pads heat and the controller can't stop them; only the thermal switches limit them. Use loom or a grommet wherever it passes an edge.
 - **VERIFY** before wiring: with the power off, `VIN+` to `OUT+` reads about 0 Ω. Then run one zone with nothing on `VIN+` before wiring the rest. If the module doesn't work that way, feed its `VIN+` from the heater positive too.
-- **VERIFY** which terminal block is `VIN` and which is `OUT` from the labels on the module.
+- **Use only the two `−` screws, and go by the labels on the module** (`IN−` and `OUT−` on the ones used here, called `VIN−` and `OUT−` in this document). The negative bar goes to `IN−` and the pads go to `OUT−`.
+  - **Both wires on the `+` screws:** the pads are always on, whatever the software says. `IN+` and `OUT+` are joined inside the module, so nothing switches them. This happened on 2026-12-31: two plates started heating as soon as the 12 V came on, with every output off.
+  - **`IN−` and `OUT−` swapped:** the pads also stay on, through the diode inside the MOSFETs.
+  - Testing the outputs with no pads connected doesn't catch either one. The module's LED still works.
+- **Check each module with a meter before connecting its pads,** with the power off, USB unplugged and both power wires off the module:
+  - `IN−` beeps to the signal plug's `GND` pin.
+  - In diode test, red on `IN−` and black on `OUT−` reads about 0.4 to 0.7. With the leads swapped it reads OL, though it may take a moment to settle.
 - **Thermal switches (50 °C, two per zone, in series):** each one carries the whole zone's current, about 5 A at 14.4 V. Use switches rated for 10 A. Screw each one to the plate just beyond the end of its pad, metal face down on a thermal pad. Peel the liner off both sides of the thermal pad first.
 - **Screws:** they must not stick up through the battery side of the plate, where they could wear into a battery case.
 - **Terminals:** use insulated female spade connectors. A bare terminal is live at 12 V and sits close to the plate. Check that the terminals clear the foam when the plate is on its ledge, and cut a pocket in the foam if they don't.
@@ -339,6 +345,8 @@ Measure each pad's cold resistance before connecting it. A 25 W pad at 12 V is a
 - [ ] Every zone module `VIN−` has its own 16 AWG wire to the negative bar, and the fan and buzzer modules are chained to it (§2).
 - [ ] 10 AWG wire from the negative bar to the Loads negative bus bar is tight at both ends and secured (§2).
 - [ ] `VIN+` to `OUT+` reads about 0 Ω on the modules, and one zone tested with nothing on `VIN+` (§3).
+- [ ] Negative bar on `IN−` and pads on `OUT−` at every module, checked with a meter, with nothing on the `+` screws (§3).
+- [ ] With the 12 V on, every output off and no batteries on the plates, no plate warms over 5 minutes (§3).
 - [ ] Zone return wires protected wherever they pass an edge, with no continuity to ground while the zone is off (§3).
 - [ ] The negative bar returns to the Loads negative bus bar (not the battery or Solar/Charge bus bar).
 - [ ] Spare capacity confirmed on the 12 VDC fuse box's 80 A feed.
