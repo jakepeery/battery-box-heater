@@ -187,7 +187,9 @@ The bottom foam is 1" pink XPS, which softens at around 165 °F.
                   └──────────────────────┘
 ```
 
-- One pair of 2-wire fans for the whole bench, on/off only, on their original outputs (GPIO 19 and 18).
+- The 2-wire fans for the whole bench are on/off only.
+- **All the fans run from fan 2 (GPIO 18) since 2027-01-01.** Fan 1's output leaks: with GPIO 19 off, the fans on it kept turning slowly, with 7.7 V measured. Moved to fan 2's module, they stop fully when it's off. So the fault is in fan 1's module or its signal plug, which one wasn't checked. Leave fan 1's `OUT−` empty and its signal plug out, and don't reuse that module as a spare.
+- Settings that go with this: `fan2On` 88 °F, `fan1Amps` 0, `fan2Amps` 0.28 (the increase the battery monitor showed).
 - Fan wire: 22 AWG is fine (about 0.2–0.5 A each). Record each fan's rated current from its label; the power estimate uses it.
 - The stand-alone temperature relay that runs the fans today is removed. The fans move to the controller.
 
@@ -299,8 +301,8 @@ This module's header order is **SDA, SCL, GND, VCC**. Many other SSD1306 modules
 | Zone 2 (box A) | 26 | D26 | Existing (was heater 2) |
 | Zone 3 (box B) | 25 | D25 | Existing (was heater 3) |
 | Zone 4 (box B) | 33 | D33 | Existing (was heater 4) |
-| Fan 1 | 19 | D19 | Existing |
-| Fan 2 | 18 | D18 | Existing |
+| Fan 1 | 19 | D19 | Existing. Not used, its output leaks (§4) |
+| Fan 2 | 18 | D18 | Existing. Runs all the fans |
 | Buzzer | 13 | D13 | Existing (was solar relay) |
 | Spare output | 23 | D23 | Existing (was charger relay) |
 | 1-wire bus A (box A) | 4 | D4 | Existing 4-sensor connector |

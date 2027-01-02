@@ -71,7 +71,7 @@ Every pin is used as the original board is wired, except the single-sensor conne
 | GPIO | Use |
 | --- | --- |
 | 27, 26, 25, 33 | Zones 1–4 (zones 1–2 box A, zones 3–4 box B). Existing heater outputs. |
-| 19, 18 | Fan 1, fan 2. Existing fan outputs. |
+| 19, 18 | Fan 1, fan 2. Existing fan outputs. On this build only fan 2 is used. See [WIRING.md](WIRING.md#4-fan-channel-2) |
 | 13 | Buzzer. Existing output (was the solar relay). |
 | 23 | Spare output (was the charger relay). |
 | 4 | 1-wire bus A (box A), the existing 4-sensor connector. |

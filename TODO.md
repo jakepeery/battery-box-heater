@@ -14,6 +14,8 @@ Open work for the battery box heater. Add items as they come up, and tick them o
 - [ ] Check the lever block's printed rating covers about 19 A, and that its yellow and blue groups each have a path to negative
 - [ ] Keep the insulation's foil away from the thermal switch terminals, which are live whenever the heater fuse is in
 - [ ] Move the buzzer's positive from the fans' feed to fuse B, and fit the small inline fuses. See [WIRING.md](docs/WIRING.md)
+- [x] Find out why the fans turned slowly while off. Fan 1's output leaks, so all the fans are on fan 2 (2027-01-01). See [WIRING.md](docs/WIRING.md#4-fan-channel-2)
+- [ ] Pull fan 1's signal plug and label its module as bad
 - [ ] Confirm the Weize BMS charge cutoff temperature
 - [ ] Check the chargers' and inverters' manuals for the air temperature where they start cutting output, and keep `fan2On` below the lowest one
 - [ ] Choose the custom board's details: see "Still to decide" in [docs/BOARD.md](docs/BOARD.md)
