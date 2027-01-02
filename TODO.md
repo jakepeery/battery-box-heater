@@ -13,7 +13,7 @@ Open work for the battery box heater. Add items as they come up, and tick them o
 - [x] See a thermal switch open at about 122 °F (50 °C), with the 12 V off, a heat gun on one switch and a meter across it. The ones used are rated for 10 A. None opened on 2026-12-31 with plate 2 at 116 °F, as expected Closed by the owner on 2027-01-01 without this being checked by test.
 - [x] Check the lever block's printed rating covers about 19 A, and that its yellow and blue groups each have a path to negative Closed by the owner on 2027-01-01 without this being checked by test.
 - [x] Keep the insulation's foil away from the thermal switch terminals, which are live whenever the heater fuse is in Closed by the owner on 2027-01-01 without this being checked by test.
-- [x] Move the buzzer's positive from the fans' feed to fuse B, and fit the small inline fuses. See [WIRING.md](docs/WIRING.md) Not moved, by the owner's decision on 2027-01-01: see "As built" in WIRING.md.
+- [x] Move the buzzer's positive from the fans' feed to fuse B, and fit the small inline fuses. See [WIRING.md](docs/WIRING.md) Not moved and no inline fuses fitted, by the owner's decision on 2027-01-01: see WIRING.md, section 1.
 - [x] Find out why the fans turned slowly while off. Fan 1's output leaks, so all the fans are on fan 2 (2027-01-01). See [WIRING.md](docs/WIRING.md#4-fan-channel-2)
 - [ ] Pull fan 1's signal plug and label its module as bad
 - [ ] Confirm the Weize BMS charge cutoff temperature
