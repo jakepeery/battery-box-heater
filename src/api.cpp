@@ -535,6 +535,26 @@ void addUse(JsonObject o, const energy::Use& u) {
   }
 }
 
+// A short answer for other boards, such as a solar monitor that stops charging when the batteries
+// are cold. Only probes giving good readings right now count.
+void getBatteries(AsyncWebServerRequest* r) {
+  const uint32_t now = millis();
+  JsonDocument doc;
+  float coldest = NAN;
+  uint8_t probes = 0;
+  JsonArray all = doc["batteriesF"].to<JsonArray>();
+  for (uint8_t i = 0; i < 8; i++) {
+    const float f = roleF(sensors::BATT1 + i, now);
+    put(all.add<JsonVariant>(), f, 1);
+    if (isnan(f)) continue;
+    probes++;
+    if (isnan(coldest) || f < coldest) coldest = f;
+  }
+  put(doc["coldestF"], coldest, 1);
+  doc["probes"] = probes;
+  send(r, 200, doc);
+}
+
 void getPower(AsyncWebServerRequest* r) {
   JsonDocument doc;
   addPowerNow(doc["now"].to<JsonObject>());
@@ -824,6 +844,7 @@ void handleGet(AsyncWebServerRequest* r, const String& path) {
   if (path == "/api/config") return getConfig(r);
   if (path == "/api/backup") return getBackup(r);
   if (path == "/api/power") return getPower(r);
+  if (path == "/api/batteries") return getBatteries(r);
   if (path == "/api/power/history") return getPowerHistory(r);
   if (path == "/api/temps/history") return getTempHistory(r);
   if (path == "/api/events") return getEvents(r);

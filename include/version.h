@@ -2,5 +2,5 @@
 #ifdef ROLLBACK_TEST_NO_WIFI
 constexpr char FIRMWARE_VERSION[] = "0.2.27-no-wifi";
 #else
-constexpr char FIRMWARE_VERSION[] = "0.2.27";
+constexpr char FIRMWARE_VERSION[] = "0.2.28";
 #endif
