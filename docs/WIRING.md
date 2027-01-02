@@ -22,13 +22,13 @@ The heater system is a 12 V load, so:
  12 VDC FUSE BOX (fed by the 80 A fuse from the main + bus bar)
         │
         ├──[ FUSE A 15 A ]── 14 AWG ─┬──► BOX A, split to Z1 and Z2                 (§3)
-        │                            └──[ inline 3 A ]── 18 AWG ──► FAN 1 +, FAN 2 +  (§4)
+        │                            ├──[ inline 3 A ]── 18 AWG ──► FANS +           (§4)
+        │                            └──[ inline 1 A ]── 20 AWG ─┬──► BUZZER +        (§4)
+        │                                                        └──► BUCK IN+
+        │                                 BUCK OUT+ (5.0 V) ──► ESP32 VIN
+        │                                 BUCK OUT− ──────────► ESP32 GND
         │
-        └──[ FUSE B 15 A ]── 14 AWG ─┬──► BOX B, split to Z3 and Z4                 (§3)
-                                     └──[ inline 1 A ]── 20 AWG ─┬──► BUZZER +        (§4)
-                                                                 └──► BUCK IN+
-                                          BUCK OUT+ (5.0 V) ──► ESP32 VIN
-                                          BUCK OUT− ──────────► ESP32 GND
+        └──[ FUSE B 15 A ]── 14 AWG ────► BOX B, split to Z3 and Z4                 (§3)
 
  LOADS NEGATIVE BUS BAR (outgoing shunt → state-of-charge shunt → batteries)
         │
@@ -42,10 +42,10 @@ The heater system is a 12 V load, so:
 ```
 
 - **One heater fuse per box.** Each box's 2 zones (4 pads) draw 7.7 to 9.4 A. A short in one box blows only that box's fuse, and the other box's fuse stays good.
-- **Fuse A also feeds the fans, and fuse B the buzzer and the controller** (owner's decision, 2026-12-31). Each fuse carries under 10 A at most.
-  - **If fuse A blows,** box A's heaters and the fans stop. The controller is still running, so it can notice that the plates aren't warming and sound the buzzer. That's why the buzzer isn't on fuse A with the fans.
-  - **If fuse B blows,** the controller and buzzer lose power, and all heating stops, box A included, because the modules stay off without a signal. Nothing here can sound an alarm then, so rely on outside monitoring noticing that the heater is offline.
-- **As built (owner, 2027-01-01), which differs from the plan above:** fuse A feeds everything for box A, and fuse B feeds only box B's heaters. The negatives return through whichever ground terminals were free, so a wire's ground position doesn't show which fuse feeds it. Not yet confirmed with the owner: that the controller, fans and buzzer are on fuse A too. If so, a blown fuse A stops all heating and the buzzer with it, and a blown fuse B stops only box B's heat while the controller can still alarm. Redraw the diagrams in this file once that's confirmed.
+- **Fuse A also feeds the fans, the buzzer and the controller. Fuse B feeds only box B's heaters** (as built, confirmed by the owner on 2027-01-01; the plan of 2026-12-31 had the buzzer and controller on fuse B). Fuse A carries about 11 A at most, and fuse B under 10 A.
+  - **If fuse A blows,** the controller, buzzer and fans lose power, and all heating stops, box B included, because the modules stay off without a signal. Nothing here can sound an alarm then, so rely on outside monitoring noticing that the heater is offline.
+  - **If fuse B blows,** only box B's heaters stop. The controller is still running, so it can notice that those plates aren't warming and sound the buzzer.
+  - **A negative wire's terminal doesn't show which fuse feeds it.** The negatives return through whichever ground terminals were free.
 - **Small inline fuses protect the thin wires.** A 15 A fuse doesn't protect them. Put each one right where the thin wire leaves the 14 AWG. Check the buzzer's rated current, and use 2 A for that branch if it's more than about 0.5 A.
 
 Notes:
@@ -196,12 +196,12 @@ The bottom foam is 1" pink XPS, which softens at around 165 °F.
 
 ### Buzzer
 
-The buzzer uses the existing output on GPIO 13, which used to drive the solar relay. Feed it from fuse B, through the same 1 A inline fuse as the controller.
+The buzzer uses the existing output on GPIO 13, which used to drive the solar relay. Feed it from fuse A, through the same 1 A inline fuse as the controller.
 
 It's an XY-MOS module like the others, so wire it the same way as a fan:
 
 ```text
- FUSE B, inline 1 A ────────────────────────► Buzzer (+)
+ FUSE A, inline 1 A ────────────────────────► Buzzer (+)
 
                   ┌──── XY-MOS (BUZ) ────┐
  NEGATIVE BAR ───►│ VIN−            OUT− │◄─── Buzzer (−)
@@ -348,7 +348,7 @@ Measure each pad's cold resistance before connecting it. A 25 W pad at 12 V is a
 ## 9. Pre-power checklist
 
 - [ ] Fuses A and B (15 A) fitted, and the inline fuses for the fans (3 A) and the buzzer and controller (1 A).
-- [ ] Buzzer fed from fuse B, not with the fans.
+- [ ] Buzzer and controller fed from fuse A through their own 1 A inline fuse, apart from the fans' 3 A one.
 - [ ] Every zone module `VIN−` has its own 16 AWG wire to the negative bar, and the fan and buzzer modules are chained to it (§2).
 - [ ] 10 AWG wire from the negative bar to the Loads negative bus bar is tight at both ends and secured (§2).
 - [ ] `VIN+` to `OUT+` reads about 0 Ω on the modules, and one zone tested with nothing on `VIN+` (§3).
