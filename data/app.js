@@ -56,6 +56,15 @@ const app = {
           h("a", { class: "button", href: "#probes" }, "Assign probes")));
       }
       const rank = (a) => (a.active ? 0 : 2) + (a.urgent ? 0 : 1);
+      // Alerts still going on are left alone: clearing one of those is a choice to make one at a time.
+      const over = s.alerts.filter((a) => !a.active);
+      if (over.length > 1) {
+        list.push(h("div", { class: "row spread" }, h("span", { class: "dim small" }, `${over.length} alerts are over`),
+          h("button", { class: "small", onclick: (e) => doing(e.currentTarget, async () => {
+            for (const a of over) await post(`/api/alerts/${a.id}/clear`);
+            await this.refresh();
+          }, "Cleared") }, "Clear all")));
+      }
       list.push(...[...s.alerts].sort((a, b) => rank(a) - rank(b)).map((a) => this.alert(a)));
     }
     show($("notices"), list);
