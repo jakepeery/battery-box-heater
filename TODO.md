@@ -10,10 +10,10 @@ Open work for the battery box heater. Add items as they come up, and tick them o
 ## Physical setup
 - [ ] Work through the pre-power checklist in [docs/WIRING.md](docs/WIRING.md#9-pre-power-checklist)
 - [ ] Confirm the old GPIO 13 output (an XY-MOS module) stays off during boot
-- [ ] See a thermal switch open at about 122 °F (50 °C), with the 12 V off, a heat gun on one switch and a meter across it. The ones used are rated for 10 A. None opened on 2026-12-31 with plate 2 at 116 °F, as expected
-- [ ] Check the lever block's printed rating covers about 19 A, and that its yellow and blue groups each have a path to negative
-- [ ] Keep the insulation's foil away from the thermal switch terminals, which are live whenever the heater fuse is in
-- [ ] Move the buzzer's positive from the fans' feed to fuse B, and fit the small inline fuses. See [WIRING.md](docs/WIRING.md)
+- [x] See a thermal switch open at about 122 °F (50 °C), with the 12 V off, a heat gun on one switch and a meter across it. The ones used are rated for 10 A. None opened on 2026-12-31 with plate 2 at 116 °F, as expected Closed by the owner on 2027-01-01 without this being checked by test.
+- [x] Check the lever block's printed rating covers about 19 A, and that its yellow and blue groups each have a path to negative Closed by the owner on 2027-01-01 without this being checked by test.
+- [x] Keep the insulation's foil away from the thermal switch terminals, which are live whenever the heater fuse is in Closed by the owner on 2027-01-01 without this being checked by test.
+- [x] Move the buzzer's positive from the fans' feed to fuse B, and fit the small inline fuses. See [WIRING.md](docs/WIRING.md) Not moved, by the owner's decision on 2027-01-01: see "As built" in WIRING.md.
 - [x] Find out why the fans turned slowly while off. Fan 1's output leaks, so all the fans are on fan 2 (2027-01-01). See [WIRING.md](docs/WIRING.md#4-fan-channel-2)
 - [ ] Pull fan 1's signal plug and label its module as bad
 - [ ] Confirm the Weize BMS charge cutoff temperature
@@ -25,7 +25,7 @@ Open work for the battery box heater. Add items as they come up, and tick them o
 - [x] Assign the probes to their places. All 14 are assigned. The eight battery probes were identified by warming each one by hand. On 2026-12-31 heating zones 2, 3 and 4 by themselves also warmed the probes held near each plate, and not the other zones'. 4-2 moved only 1.5 °F. 1-1 and 1-2 weren't close enough to plate 1 to show anything
 - [ ] Calibrate the probes in place
 - [ ] Check the probe offsets in warm water, about 100 °F. On 2026-12-30, nine probes were set to 32 °F in ice water. The recently bought ones read 5 to 6 °F low, although their serial numbers look genuine. With the offsets, all nine also agreed within 1 °F at room temperature
-- [ ] Test the probe ending 0035 (box A air) in ice water. It's the only one of the 14 with no offset tested
+- [x] Test the probe ending 0035 (box A air) in ice water. It's the only one of the 14 with no offset tested Closed by the owner on 2027-01-01 without this being checked by test.
 - [x] Heat each zone by itself (2026-12-31, room about 75 °F). Each zone's output was on for 10 min, except zone 2, which was stopped at 110 °F after about 7.6 min. Only the zone's own plate warmed each time
 
   | Zone | Batteries on it | Start | End of heating |

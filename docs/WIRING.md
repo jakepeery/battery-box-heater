@@ -45,6 +45,7 @@ The heater system is a 12 V load, so:
 - **Fuse A also feeds the fans, and fuse B the buzzer and the controller** (owner's decision, 2026-12-31). Each fuse carries under 10 A at most.
   - **If fuse A blows,** box A's heaters and the fans stop. The controller is still running, so it can notice that the plates aren't warming and sound the buzzer. That's why the buzzer isn't on fuse A with the fans.
   - **If fuse B blows,** the controller and buzzer lose power, and all heating stops, box A included, because the modules stay off without a signal. Nothing here can sound an alarm then, so rely on outside monitoring noticing that the heater is offline.
+- **As built (owner, 2027-01-01), which differs from the plan above:** fuse A feeds everything for box A, and fuse B feeds only box B's heaters. The negatives return through whichever ground terminals were free, so a wire's ground position doesn't show which fuse feeds it. Not yet confirmed with the owner: that the controller, fans and buzzer are on fuse A too. If so, a blown fuse A stops all heating and the buzzer with it, and a blown fuse B stops only box B's heat while the controller can still alarm. Redraw the diagrams in this file once that's confirmed.
 - **Small inline fuses protect the thin wires.** A 15 A fuse doesn't protect them. Put each one right where the thin wire leaves the 14 AWG. Check the buzzer's rated current, and use 2 A for that branch if it's more than about 0.5 A.
 
 Notes:
